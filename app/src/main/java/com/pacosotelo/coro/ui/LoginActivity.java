@@ -33,6 +33,7 @@ import com.google.firebase.auth.GoogleAuthProvider;
 import com.pacosotelo.coro.R;
 import com.pacosotelo.coro.modelos.Usuario;
 import com.pacosotelo.coro.tools.EdgeToEdgeHelper;
+import com.pacosotelo.coro.tools.FavoritosManager;
 import com.pacosotelo.coro.tools.Transiciones;
 import com.pacosotelo.coro.viewmodel.AuthViewModel;
 
@@ -98,6 +99,7 @@ public class LoginActivity extends AppCompatActivity {
         // Observamos éxito en inicio de sesión
         authViewModel.getUserAuthenticated().observe(this, usuario -> {
             if (usuario != null) {
+                FavoritosManager.migrateLocalFavoritesToUser(this, usuario.getUid());
                 Toast.makeText(this, getString(R.string.bienvenida) + " " + usuario.getNombre(), Toast.LENGTH_SHORT).show();
                 Intent i = new Intent(LoginActivity.this, MenuLateralActivity.class);
                 i.putExtra("usuario", usuario);
@@ -125,6 +127,9 @@ public class LoginActivity extends AppCompatActivity {
 
         // Si presionamos el text de registrarse
         binding.tvRegistrate.setOnClickListener(v -> registrarse());
+
+        // Entrar sin cuenta al modo público
+        binding.bEntrarSinCuenta.setOnClickListener(v -> entrarComoInvitado());
 
         binding.tvResetear.setOnClickListener(v -> {
             MaterialAlertDialogBuilder alert = new MaterialAlertDialogBuilder(this, R.style.CustomMaterialDialog);
@@ -257,6 +262,14 @@ public class LoginActivity extends AppCompatActivity {
         Intent i = new Intent(LoginActivity.this, RegistrarseActivity.class);
         startActivity(i);
         Transiciones.left(this);
+        finish();
+    }
+
+    private void entrarComoInvitado() {
+        Intent i = new Intent(LoginActivity.this, MenuLateralActivity.class);
+        i.putExtra("guest", true);
+        startActivity(i);
+        Transiciones.fade(this);
         finish();
     }
 

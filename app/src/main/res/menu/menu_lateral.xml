@@ -3,31 +3,56 @@
     xmlns:tools="http://schemas.android.com/tools"
     tools:showIn="navigation_view">
 
-    <group android:checkableBehavior="single">
-        <item
-            android:id="@+id/nav_listaCantos"
-            android:icon="@drawable/hogar"
-            android:title="@string/mis_cantos" />
+    <item
+        android:id="@+id/nav_section_cuenta"
+        android:title="Mi cuenta">
+        <menu>
+            <group android:checkableBehavior="single">
+                <item
+                    android:id="@+id/nav_listaCantos"
+                    android:checkable="true"
+                    android:icon="@drawable/hogar"
+                    android:title="@string/mis_cantos" />
 
-        <item
-            android:id="@+id/nav_listaEsquemas"
-            android:icon="@drawable/ic_lista"
-            android:title="@string/esquemas" />
+                <item
+                    android:id="@+id/nav_listaEsquemas"
+                    android:checkable="true"
+                    android:icon="@drawable/ic_lista"
+                    android:title="@string/esquemas" />
 
-        <item
-            android:id="@+id/nav_listaTodosCantos"
-            android:icon="@drawable/world"
-            android:title="Público" />
+                <item
+                    android:id="@+id/nav_listaGrupos"
+                    android:checkable="true"
+                    android:icon="@drawable/baseline_group_24"
+                    android:title="@string/grupos" />
+            </group>
+        </menu>
+    </item>
 
-        <item
-            android:id="@+id/nav_listaGrupos"
-            android:icon="@drawable/baseline_group_24"
-            android:title="@string/grupos" />
+    <item
+        android:id="@+id/nav_section_publico"
+        android:title="Explorar">
+        <menu>
+            <group android:checkableBehavior="single">
+                <item
+                    android:id="@+id/nav_listaTodosCantos"
+                    android:checkable="true"
+                    android:icon="@drawable/world"
+                    android:title="Público" />
 
-        <item
-            android:id="@+id/nav_afinador"
-            android:icon="@drawable/ic_afinador"
-            android:title="@string/afinador" />
-    </group>
+                <item
+                    android:id="@+id/nav_favoritos"
+                    android:checkable="true"
+                    android:icon="@drawable/ic_favorite_border"
+                    android:title="Favoritos" />
+
+                <item
+                    android:id="@+id/nav_afinador"
+                    android:checkable="true"
+                    android:icon="@drawable/ic_afinador"
+                    android:title="@string/afinador" />
+            </group>
+        </menu>
+    </item>
 
 </menu>

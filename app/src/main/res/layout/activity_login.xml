@@ -165,6 +165,21 @@
                         android:layout_gravity="center"
                         android:layout_marginTop="16dp" />
 
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/bEntrarSinCuenta"
+                        style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+                        android:layout_width="match_parent"
+                        android:layout_height="52dp"
+                        android:layout_marginTop="14dp"
+                        android:text="Entrar como Invitado"
+                        android:textAllCaps="false"
+                        android:textColor="@color/card_title_color"
+                        android:textSize="14sp"
+                        android:textStyle="bold"
+                        app:backgroundTint="@color/card_stroke_color"
+                        app:cornerRadius="16dp"
+                        app:strokeWidth="0dp" />
+
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 

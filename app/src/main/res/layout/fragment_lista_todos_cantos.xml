@@ -1,159 +1,295 @@
 <?xml version="1.0" encoding="utf-8"?>
-<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     xmlns:tools="http://schemas.android.com/tools"
     android:id="@+id/fragment_lista_todos_cantos"
+    style="@style/fondo"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    style="@style/fondo"
+    android:orientation="vertical"
     tools:context=".ui.ListaTodosCantosFragment">
 
-    <androidx.recyclerview.widget.RecyclerView
-        android:id="@+id/listaTodosCantos"
-        android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:layout_marginLeft="10dp"
-        android:layout_marginTop="7dp"
-        android:layout_marginRight="10dp"
-        android:layout_marginBottom="0dp"
-        style="@style/fondo" />
-
-    <!-- Tarjeta de Instrucción de Búsqueda -->
+    <!-- Barra de filtros litúrgicos (Momento y Tiempo) -->
     <LinearLayout
-        android:id="@+id/containerInstruccion"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_gravity="center"
-        android:paddingHorizontal="24dp">
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingHorizontal="12dp"
+        android:paddingTop="10dp"
+        android:paddingBottom="6dp">
 
-        <com.google.android.material.card.MaterialCardView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            app:cardBackgroundColor="@color/card_bg_color"
-            app:cardCornerRadius="24dp"
-            app:cardElevation="2dp"
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnFiltroMomento"
+            android:layout_width="0dp"
+            android:layout_height="44dp"
+            android:layout_marginEnd="6dp"
+            android:layout_weight="1"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:text="Momento"
+            android:textAllCaps="false"
+            android:textColor="@color/tag_momento_text_color"
+            android:textSize="13sp"
+            android:textStyle="bold"
+            app:backgroundTint="@color/tag_momento_bg_color"
+            app:cornerRadius="12dp"
+            app:elevation="0dp"
+            app:strokeWidth="0dp" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnFiltroTiempo"
+            android:layout_width="0dp"
+            android:layout_height="44dp"
+            android:layout_marginStart="6dp"
+            android:layout_weight="1"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:text="Tiempo"
+            android:textAllCaps="false"
+            android:textColor="@color/tag_tiempo_text_color"
+            android:textSize="13sp"
+            android:textStyle="bold"
+            app:backgroundTint="@color/tag_tiempo_bg_color"
+            app:cornerRadius="12dp"
+            app:elevation="0dp"
+            app:strokeWidth="0dp" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnLimpiarFiltros"
+            style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+            android:layout_width="44dp"
+            android:layout_height="44dp"
+            android:layout_marginStart="8dp"
+            android:insetTop="0dp"
+            android:insetBottom="0dp"
+            android:padding="0dp"
+            android:text="✕"
+            android:textColor="@color/card_title_color"
+            android:textSize="14sp"
+            android:textStyle="bold"
+            android:visibility="gone"
+            app:backgroundTint="@color/card_bg_color"
+            app:cornerRadius="12dp"
             app:strokeColor="@color/card_stroke_color"
-            app:strokeWidth="1dp">
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:gravity="center_horizontal"
-                android:orientation="vertical"
-                android:padding="24dp">
-
-                <ImageView
-                    android:layout_width="56dp"
-                    android:layout_height="56dp"
-                    android:contentDescription="@string/buscar"
-                    android:src="@drawable/world"
-                    app:tint="@color/card_title_color" />
-
-                <TextView
-                    android:id="@+id/tvTituloInstruccion"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="14dp"
-                    android:text="Buscador Público"
-                    android:textColor="@color/card_title_color"
-                    android:textSize="20sp"
-                    android:textStyle="bold" />
-
-                <TextView
-                    android:id="@+id/tvInstruccion"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="8dp"
-                    android:gravity="center"
-                    android:text="Escribe al menos 3 letras en el buscador de arriba para consultar el catálogo general de canciones."
-                    android:textColor="@color/text_secondary_color"
-                    android:textSize="14sp" />
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="14dp"
-                    android:background="@drawable/tag_tiempo_bg"
-                    android:paddingHorizontal="12dp"
-                    android:paddingVertical="6dp"
-                    android:text="🌐 Requiere conexión a Internet"
-                    android:textColor="@color/tag_tiempo_text_color"
-                    android:textSize="12sp"
-                    android:textStyle="bold" />
-
-            </LinearLayout>
-
-        </com.google.android.material.card.MaterialCardView>
+            app:strokeWidth="1dp"
+            tools:visibility="visible" />
 
     </LinearLayout>
 
-    <!-- Tarjeta de Sin Internet -->
-    <LinearLayout
-        android:id="@+id/containerSinInternet"
+    <TextView
+        android:id="@+id/tvResumenFiltros"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_gravity="center"
-        android:paddingHorizontal="24dp"
-        android:visibility="gone">
+        android:paddingHorizontal="14dp"
+        android:paddingBottom="4dp"
+        android:textColor="@color/text_secondary_color"
+        android:textSize="12sp"
+        android:visibility="gone"
+        tools:text="23 cantos encontrados"
+        tools:visibility="visible" />
 
-        <com.google.android.material.card.MaterialCardView
+    <FrameLayout
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1">
+
+        <androidx.recyclerview.widget.RecyclerView
+            android:id="@+id/listaTodosCantos"
+            style="@style/fondo"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:layout_marginLeft="10dp"
+            android:layout_marginTop="2dp"
+            android:layout_marginRight="10dp"
+            android:layout_marginBottom="0dp" />
+
+        <!-- Tarjeta de Instrucción de Búsqueda -->
+        <LinearLayout
+            android:id="@+id/containerInstruccion"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            app:cardBackgroundColor="@color/card_bg_color"
-            app:cardCornerRadius="24dp"
-            app:cardElevation="2dp"
-            app:strokeColor="@color/card_stroke_color"
-            app:strokeWidth="1dp">
+            android:layout_gravity="center"
+            android:paddingHorizontal="24dp">
 
-            <LinearLayout
+            <com.google.android.material.card.MaterialCardView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:gravity="center_horizontal"
-                android:orientation="vertical"
-                android:padding="24dp">
+                app:cardBackgroundColor="@color/card_bg_color"
+                app:cardCornerRadius="24dp"
+                app:cardElevation="2dp"
+                app:strokeColor="@color/card_stroke_color"
+                app:strokeWidth="1dp">
 
-                <TextView
-                    android:id="@+id/tvSinInternet"
-                    android:layout_width="wrap_content"
+                <LinearLayout
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="Sin Conexión a Internet"
-                    android:textColor="@color/card_title_color"
-                    android:textSize="20sp"
-                    android:textStyle="bold" />
+                    android:gravity="center_horizontal"
+                    android:orientation="vertical"
+                    android:padding="24dp">
 
-                <TextView
-                    android:layout_width="wrap_content"
+                    <ImageView
+                        android:layout_width="56dp"
+                        android:layout_height="56dp"
+                        android:contentDescription="@string/buscar"
+                        android:src="@drawable/world"
+                        app:tint="@color/card_title_color" />
+
+                    <TextView
+                        android:id="@+id/tvTituloInstruccion"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="14dp"
+                        android:text="Buscador Público"
+                        android:textColor="@color/card_title_color"
+                        android:textSize="20sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/tvInstruccion"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:gravity="center"
+                        android:text="Escribe al menos 3 letras en el buscador de arriba o filtra por Momento y Tiempo litúrgico para consultar el catálogo general."
+                        android:textColor="@color/text_secondary_color"
+                        android:textSize="14sp" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="14dp"
+                        android:background="@drawable/tag_tiempo_bg"
+                        android:paddingHorizontal="12dp"
+                        android:paddingVertical="6dp"
+                        android:text="🌐 Requiere conexión a Internet"
+                        android:textColor="@color/tag_tiempo_text_color"
+                        android:textSize="12sp"
+                        android:textStyle="bold" />
+
+                </LinearLayout>
+
+            </com.google.android.material.card.MaterialCardView>
+
+        </LinearLayout>
+
+        <!-- Tarjeta de Sin Resultados -->
+        <LinearLayout
+            android:id="@+id/containerSinResultados"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_gravity="center"
+            android:paddingHorizontal="24dp"
+            android:visibility="gone">
+
+            <com.google.android.material.card.MaterialCardView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                app:cardBackgroundColor="@color/card_bg_color"
+                app:cardCornerRadius="24dp"
+                app:cardElevation="2dp"
+                app:strokeColor="@color/card_stroke_color"
+                app:strokeWidth="1dp">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="8dp"
-                    android:gravity="center"
-                    android:text="Verifica tu red para poder consultar el catálogo general de canciones."
-                    android:textColor="@color/text_secondary_color"
-                    android:textSize="14sp" />
+                    android:gravity="center_horizontal"
+                    android:orientation="vertical"
+                    android:padding="24dp">
 
-            </LinearLayout>
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Sin resultados"
+                        android:textColor="@color/card_title_color"
+                        android:textSize="20sp"
+                        android:textStyle="bold" />
 
-        </com.google.android.material.card.MaterialCardView>
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:gravity="center"
+                        android:text="No se encontraron cantos que coincidan con tu búsqueda o filtros seleccionados."
+                        android:textColor="@color/text_secondary_color"
+                        android:textSize="14sp" />
 
-    </LinearLayout>
+                </LinearLayout>
 
-    <ProgressBar
-        android:id="@+id/pbTodosCantos"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_gravity="center"
-        android:backgroundTint="#ffffff"
-        android:visibility="gone" />
+            </com.google.android.material.card.MaterialCardView>
 
-    <com.google.android.material.floatingactionbutton.FloatingActionButton
-        android:id="@+id/fabTodosNuevoCanto"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_gravity="bottom|end"
-        android:layout_marginEnd="@dimen/fab_margin"
-        android:layout_marginBottom="16dp"
-        android:contentDescription="@string/todo"
-        android:visibility="invisible"
-        app:srcCompat="@drawable/ic_add"
-        tools:ignore="ContentDescription" />
+        </LinearLayout>
 
-</FrameLayout>
+        <!-- Tarjeta de Sin Internet -->
+        <LinearLayout
+            android:id="@+id/containerSinInternet"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_gravity="center"
+            android:paddingHorizontal="24dp"
+            android:visibility="gone">
+
+            <com.google.android.material.card.MaterialCardView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                app:cardBackgroundColor="@color/card_bg_color"
+                app:cardCornerRadius="24dp"
+                app:cardElevation="2dp"
+                app:strokeColor="@color/card_stroke_color"
+                app:strokeWidth="1dp">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_horizontal"
+                    android:orientation="vertical"
+                    android:padding="24dp">
+
+                    <TextView
+                        android:id="@+id/tvSinInternet"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Sin Conexión a Internet"
+                        android:textColor="@color/card_title_color"
+                        android:textSize="20sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:gravity="center"
+                        android:text="Verifica tu red para poder consultar el catálogo general de canciones."
+                        android:textColor="@color/text_secondary_color"
+                        android:textSize="14sp" />
+
+                </LinearLayout>
+
+            </com.google.android.material.card.MaterialCardView>
+
+        </LinearLayout>
+
+        <ProgressBar
+            android:id="@+id/pbTodosCantos"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="center"
+            android:backgroundTint="#ffffff"
+            android:visibility="gone" />
+
+        <com.google.android.material.floatingactionbutton.FloatingActionButton
+            android:id="@+id/fabTodosNuevoCanto"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="bottom|end"
+            android:layout_marginEnd="@dimen/fab_margin"
+            android:layout_marginBottom="16dp"
+            android:contentDescription="@string/todo"
+            android:visibility="invisible"
+            app:srcCompat="@drawable/ic_add"
+            tools:ignore="ContentDescription" />
+
+    </FrameLayout>
+
+</LinearLayout>

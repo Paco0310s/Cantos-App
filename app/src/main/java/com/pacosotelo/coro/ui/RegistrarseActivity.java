@@ -13,6 +13,7 @@ import com.pacosotelo.coro.R;
 import com.pacosotelo.coro.databinding.ActivityRegistrarseBinding;
 import com.pacosotelo.coro.modelos.Usuario;
 import com.pacosotelo.coro.tools.EdgeToEdgeHelper;
+import com.pacosotelo.coro.tools.FavoritosManager;
 import com.pacosotelo.coro.tools.Transiciones;
 import com.pacosotelo.coro.viewmodel.AuthViewModel;
 
@@ -96,6 +97,7 @@ public class RegistrarseActivity extends AppCompatActivity {
     }
 
     private void finalizarRegistro(Usuario usuarioData) {
+        FavoritosManager.migrateLocalFavoritesToUser(this, usuarioData.getUid());
         Toast.makeText(RegistrarseActivity.this, getString(R.string.bienvenida) + " " + usuarioData.getNombre(), Toast.LENGTH_SHORT).show();
         Intent i = new Intent(RegistrarseActivity.this, MenuLateralActivity.class);
         i.putExtra("usuario", usuarioData);

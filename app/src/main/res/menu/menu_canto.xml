@@ -3,17 +3,24 @@
     xmlns:app="http://schemas.android.com/apk/res-auto">
 
     <item
+        android:id="@+id/favorito"
+        android:icon="@drawable/ic_favorite_border"
+        android:title="Favorito"
+        app:showAsAction="always"
+        />
+
+    <item
         android:id="@+id/disminuirLetra"
         android:icon="@drawable/ic_menos"
         android:title="@string/disminuir_tamano_letra"
-        app:showAsAction="ifRoom"
+        app:showAsAction="never"
         />
 
     <item
         android:id="@+id/aumentarLetra"
         android:icon="@drawable/ic_mas"
         android:title="@string/aumentar_tamano_letra"
-        app:showAsAction="ifRoom"
+        app:showAsAction="never"
         />
 
     <item
@@ -42,7 +49,7 @@
         android:id="@+id/transportarTono"
         android:title="Transportar a otro tono"
         android:icon="@drawable/ic_notes"
-        app:showAsAction="ifRoom"
+        app:showAsAction="never"
         />
 
     <item

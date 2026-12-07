@@ -63,8 +63,10 @@ public class MenuHelper {
         Button bDonar = dialogView.findViewById(R.id.bDonar);
 
         FirebaseUser currentUser = FirebaseAuth.getInstance().getCurrentUser();
-        String email = currentUser != null && currentUser.getEmail() != null ? currentUser.getEmail() : "";
-        String grupoActual = (Constantes.GRUPO_SELECCIONADO == null || Constantes.GRUPO_SELECCIONADO.isEmpty()) ? "Ninguno" : Constantes.GRUPO_SELECCIONADO;
+        String email = currentUser != null && currentUser.getEmail() != null ? currentUser.getEmail() : "Invitado (sin cuenta)";
+        String grupoActual = (currentUser == null)
+                ? "Modo público"
+                : ((Constantes.GRUPO_SELECCIONADO == null || Constantes.GRUPO_SELECCIONADO.isEmpty()) ? "Ninguno" : Constantes.GRUPO_SELECCIONADO);
 
         tvUserInfo.setText(activity.getString(R.string.formato_info_usuario, email, grupoActual));
 

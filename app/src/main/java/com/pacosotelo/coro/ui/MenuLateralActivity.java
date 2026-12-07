@@ -28,6 +28,7 @@ import androidx.appcompat.view.ContextThemeWrapper;
 import androidx.appcompat.widget.PopupMenu;
 import androidx.core.app.ActivityCompat;
 import androidx.navigation.NavController;
+import androidx.navigation.NavGraph;
 import androidx.navigation.Navigation;
 import androidx.navigation.ui.AppBarConfiguration;
 import androidx.navigation.ui.NavigationUI;
@@ -41,12 +42,15 @@ import com.google.firebase.database.DatabaseReference;
 import com.google.firebase.database.FirebaseDatabase;
 import com.google.firebase.storage.FirebaseStorage;
 import com.google.firebase.storage.StorageReference;
+import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.pacosotelo.coro.R;
 import com.pacosotelo.coro.databinding.ActivityMenuLateralBinding;
 import com.pacosotelo.coro.modelos.Usuario;
 import com.pacosotelo.coro.tools.Constantes;
 import com.pacosotelo.coro.tools.EdgeToEdgeHelper;
+import com.pacosotelo.coro.tools.FavoritosManager;
 import com.pacosotelo.coro.tools.MenuHelper;
+import com.pacosotelo.coro.tools.Transiciones;
 import com.squareup.picasso.Picasso;
 import java.io.ByteArrayOutputStream;
 import de.hdodenhof.circleimageview.CircleImageView;
@@ -81,28 +85,52 @@ public class MenuLateralActivity extends AppCompatActivity {
                 findViewById(R.id.content_menu_lateral),
                 navigationView
         );
-        // Passing each menu ID as a set of Ids because each
-        // menu should be considered as top level destinations.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            usuario = this.getIntent().getSerializableExtra("usuario", Usuario.class);
+        } else {
+            usuario = (Usuario) this.getIntent().getSerializableExtra("usuario");
+        }
+
+        final boolean isGuest = getIntent().getBooleanExtra("guest", false) || usuario == null || FavoritosManager.isGuest();
+
         mAppBarConfiguration = new AppBarConfiguration.Builder(
-                R.id.nav_listaCantos, R.id.nav_listaTodosCantos, R.id.nav_listaGrupos, R.id.nav_listaEsquemas, R.id.nav_afinador)
+                R.id.nav_listaCantos, R.id.nav_listaTodosCantos, R.id.nav_favoritos, R.id.nav_listaGrupos, R.id.nav_listaEsquemas, R.id.nav_afinador)
                 .setOpenableLayout(drawer)
                 .build();
         navController = Navigation.findNavController(this, R.id.nav_host_fragment_content_menu_lateral);
+        if (isGuest) {
+            NavGraph navGraph = navController.getNavInflater().inflate(R.navigation.mobile_navigation);
+            navGraph.setStartDestination(R.id.nav_listaTodosCantos);
+            navController.setGraph(navGraph);
+        }
         NavigationUI.setupActionBarWithNavController(this, navController, mAppBarConfiguration);
         NavigationUI.setupWithNavController(navigationView, navController);
+        configureGuestDrawerIndicators(isGuest);
+        if (navController.getCurrentDestination() != null) {
+            markSelectedDrawerItem(navController.getCurrentDestination().getId());
+        }
 
         // Listener manual para forzar la selección del menu lateral al presionar
         navigationView.setNavigationItemSelectedListener(item -> {
+            int itemId = item.getItemId();
+            if (isGuest
+                    && itemId != R.id.nav_listaTodosCantos
+                    && itemId != R.id.nav_favoritos
+                    && itemId != R.id.nav_afinador) {
+                drawer.closeDrawers();
+                mostrarDialogoRequiereCuenta();
+                return false;
+            }
             boolean handled = NavigationUI.onNavDestinationSelected(item, navController);
             if (handled) {
+                markSelectedDrawerItem(itemId);
                 drawer.closeDrawers();
             }
             return handled;
         });
 
         navController.addOnDestinationChangedListener((controller, destination, arguments) -> {
-            int currentId = destination.getId();
-            navigationView.setCheckedItem(currentId);
+            markSelectedDrawerItem(destination.getId());
         });
 
 
@@ -127,22 +155,22 @@ public class MenuLateralActivity extends AppCompatActivity {
             }
         });
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            usuario = this.getIntent().getSerializableExtra("usuario", Usuario.class);
-        } else {
-            usuario = (Usuario) this.getIntent().getSerializableExtra("usuario");
-        }
-
-        if(usuario != null) {
+        if (!isGuest && usuario != null) {
             Constantes.usuario = usuario;
 
             tvNameUser.setText(usuario.getNombre());
             tvEmailUser.setText(usuario.getEmail());
 
             String foto = usuario.getFoto();
-            if(!foto.isEmpty()) Picasso.get().load(foto).into(civFoto);
+            if(foto != null && !foto.isEmpty()) Picasso.get().load(foto).into(civFoto);
         } else {
+            Constantes.usuario = null;
+            Constantes.GRUPO_SELECCIONADO = "";
             usuario = new Usuario();
+            tvNameUser.setText("Invitado");
+            tvEmailUser.setText("Modo público • Toca para iniciar sesión");
+            header.setOnClickListener(v -> irALogin());
+            civFoto.setOnClickListener(v -> irALogin());
         }
 
         checkInAppReview();
@@ -171,6 +199,69 @@ public class MenuLateralActivity extends AppCompatActivity {
 
     private void toggleTheme() {
         MenuHelper.toggleTheme(this);
+    }
+
+    private void irALogin() {
+        Intent i = new Intent(this, LoginActivity.class);
+        startActivity(i);
+        Transiciones.fade(this);
+        finish();
+    }
+
+    private void mostrarDialogoRequiereCuenta() {
+        new MaterialAlertDialogBuilder(this, R.style.CustomMaterialDialog)
+                .setTitle("Inicia sesión para continuar")
+                .setMessage("Para acceder a tus cantos, esquemas y grupos necesitas iniciar sesión o crear una cuenta gratuita.")
+                .setPositiveButton("Iniciar sesión", (dialog, which) -> irALogin())
+                .setNegativeButton("Cancelar", null)
+                .show();
+    }
+
+    private void configureGuestDrawerIndicators(boolean isGuest) {
+        if (!isGuest || navigationView == null) return;
+        Menu menu = navigationView.getMenu();
+
+        MenuItem secCuenta = menu.findItem(R.id.nav_section_cuenta);
+        if (secCuenta != null) {
+            secCuenta.setTitle("Mi cuenta · Requiere sesión");
+        }
+
+        MenuItem secPublico = menu.findItem(R.id.nav_section_publico);
+        if (secPublico != null) {
+            secPublico.setTitle("Acceso público");
+        }
+
+        int[] lockedIds = {
+                R.id.nav_listaCantos,
+                R.id.nav_listaEsquemas,
+                R.id.nav_listaGrupos
+        };
+        for (int id : lockedIds) {
+            MenuItem item = menu.findItem(id);
+            if (item != null) {
+                item.setActionView(R.layout.nav_item_lock);
+                item.setCheckable(false);
+            }
+        }
+    }
+
+    private void markSelectedDrawerItem(int destinationId) {
+        if (navigationView == null) return;
+        Menu menu = navigationView.getMenu();
+        for (int i = 0; i < menu.size(); i++) {
+            MenuItem topItem = menu.getItem(i);
+            if (topItem.hasSubMenu() && topItem.getSubMenu() != null) {
+                Menu subMenu = topItem.getSubMenu();
+                for (int j = 0; j < subMenu.size(); j++) {
+                    MenuItem subItem = subMenu.getItem(j);
+                    if (subItem.isCheckable()) {
+                        subItem.setChecked(subItem.getItemId() == destinationId);
+                    }
+                }
+            } else if (topItem.isCheckable()) {
+                topItem.setChecked(topItem.getItemId() == destinationId);
+            }
+        }
     }
 
     @Override

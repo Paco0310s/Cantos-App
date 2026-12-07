@@ -30,6 +30,7 @@ import android.widget.Toast;
 import androidx.appcompat.widget.SearchView;
 
 import com.facebook.shimmer.ShimmerFrameLayout;
+import com.google.android.material.button.MaterialButton;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.floatingactionbutton.FloatingActionButton;
 import com.google.android.material.textfield.TextInputEditText;
@@ -56,11 +57,17 @@ import com.pacosotelo.coro.viewmodel.GruposViewModel;
 import java.text.Normalizer;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Random;
+import java.util.TreeMap;
 
 public class ListaCantosFragment extends Fragment {
+    private static final int FILTER_MOMENTO = 1;
+    private static final int FILTER_TIEMPO = 2;
+
     private List<Canto> listaCantos;
     private List<Canto> listaRespaldo;
     private RecyclerView lista;
@@ -68,8 +75,19 @@ public class ListaCantosFragment extends Fragment {
     private ShimmerFrameLayout shimmerCantos;
     private FloatingActionButton fabNuevo;
     private View noGroupContainer;
+    private View containerFiltros;
+    private View containerSinResultados;
+    private MaterialButton btnFiltroMomento;
+    private MaterialButton btnFiltroTiempo;
+    private MaterialButton btnLimpiarFiltros;
+    private TextView tvResumenFiltros;
     private Button btnCrearGrupo, btnUnirseGrupo;
     private TextView tvNoGroup;
+
+    private String textoBusqueda = "";
+    private String momentoSeleccionado = null;
+    private String tiempoSeleccionado = null;
+    private String ultimoGrupoId = null;
 
     private CantosViewModel cantosViewModel;
     private GruposViewModel gruposViewModel;
@@ -107,6 +125,17 @@ public class ListaCantosFragment extends Fragment {
 
         lista = root.findViewById(R.id.lista);
         shimmerCantos = root.findViewById(R.id.shimmerCantos);
+        containerFiltros = root.findViewById(R.id.containerFiltrosMisCantos);
+        containerSinResultados = root.findViewById(R.id.containerSinResultados);
+        btnFiltroMomento = root.findViewById(R.id.btnFiltroMomento);
+        btnFiltroTiempo = root.findViewById(R.id.btnFiltroTiempo);
+        btnLimpiarFiltros = root.findViewById(R.id.btnLimpiarFiltros);
+        tvResumenFiltros = root.findViewById(R.id.tvResumenFiltros);
+
+        btnFiltroMomento.setOnClickListener(v -> mostrarDialogoFiltro(FILTER_MOMENTO));
+        btnFiltroTiempo.setOnClickListener(v -> mostrarDialogoFiltro(FILTER_TIEMPO));
+        btnLimpiarFiltros.setOnClickListener(v -> limpiarFiltrosLiturgicos());
+        actualizarBotonesFiltro();
 
         this.fabNuevo = root.findViewById(R.id.fabNuevoCanto);
         this.fabNuevo.setOnClickListener(v -> {
@@ -146,10 +175,10 @@ public class ListaCantosFragment extends Fragment {
         // Observar los cantos para la lista
         cantosViewModel.getCantos().observe(getViewLifecycleOwner(), cantos -> {
             listaRespaldo.clear();
-            listaRespaldo.addAll(cantos);
-            if (adapter != null) {
-                adapter.actualizarLista(cantos);
+            if (cantos != null) {
+                listaRespaldo.addAll(cantos);
             }
+            filtrarYMostrar();
         });
 
         // Configuración inicial del RecyclerView y Adaptador
@@ -210,6 +239,9 @@ public class ListaCantosFragment extends Fragment {
                 Constantes.usuario = u;
                 if (u.getGrupos() == null || u.getGrupos().isEmpty() || u.getGrupoActual() == null || u.getGrupoActual().isEmpty()) {
                     if (noGroupContainer != null) noGroupContainer.setVisibility(View.VISIBLE);
+                    if (containerFiltros != null) containerFiltros.setVisibility(View.GONE);
+                    if (containerSinResultados != null) containerSinResultados.setVisibility(View.GONE);
+                    if (tvResumenFiltros != null) tvResumenFiltros.setVisibility(View.GONE);
                     if (lista != null) lista.setVisibility(View.GONE);
                     if (fabNuevo != null) fabNuevo.setVisibility(View.INVISIBLE);
                     if (shimmerCantos != null) {
@@ -219,8 +251,15 @@ public class ListaCantosFragment extends Fragment {
                     Constantes.GRUPO_SELECCIONADO = null;
                 } else {
                     if (noGroupContainer != null) noGroupContainer.setVisibility(View.GONE);
+                    if (containerFiltros != null) containerFiltros.setVisibility(View.VISIBLE);
                     if (lista != null) lista.setVisibility(View.VISIBLE);
                     if (fabNuevo != null) fabNuevo.setVisibility(View.VISIBLE);
+                    if (ultimoGrupoId != null && !ultimoGrupoId.equals(u.getGrupoActual())) {
+                        momentoSeleccionado = null;
+                        tiempoSeleccionado = null;
+                        actualizarBotonesFiltro();
+                    }
+                    ultimoGrupoId = u.getGrupoActual();
                     Constantes.GRUPO_SELECCIONADO = u.getGrupoActual();
                     cargarCantos();
                 }
@@ -253,6 +292,186 @@ public class ListaCantosFragment extends Fragment {
         return s;
     }
 
+    private void mostrarDialogoFiltro(int tipo) {
+        if (!isAdded() || getContext() == null) return;
+
+        Map<String, String> etiquetaPorClave = new LinkedHashMap<>();
+        Map<String, Integer> conteoPorClave = new LinkedHashMap<>();
+
+        for (Canto c : listaRespaldo) {
+            if (c == null) continue;
+            List<String> valores = (tipo == FILTER_MOMENTO) ? c.getMomentos() : c.getTiempos();
+            if (valores == null) continue;
+
+            for (String raw : valores) {
+                if (raw == null) continue;
+                String trimmed = raw.trim();
+                if (trimmed.isEmpty()) continue;
+
+                String key = quitaDiacriticos(trimmed.toLowerCase());
+                if (!etiquetaPorClave.containsKey(key)) {
+                    etiquetaPorClave.put(key, trimmed);
+                }
+                Integer prev = conteoPorClave.get(key);
+                conteoPorClave.put(key, (prev == null ? 0 : prev) + 1);
+            }
+        }
+
+        if (etiquetaPorClave.isEmpty()) {
+            Toast.makeText(
+                    getActivity(),
+                    tipo == FILTER_MOMENTO
+                            ? "No hay cantos con momentos asignados en este grupo"
+                            : "No hay cantos con tiempos asignados en este grupo",
+                    Toast.LENGTH_SHORT
+            ).show();
+            return;
+        }
+
+        TreeMap<String, String> ordenados = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+        for (Map.Entry<String, String> entry : etiquetaPorClave.entrySet()) {
+            ordenados.put(entry.getValue(), entry.getKey());
+        }
+
+        String opcionTodos = (tipo == FILTER_MOMENTO) ? "Todos los momentos" : "Todos los tiempos";
+        String[] opcionesDisplay = new String[ordenados.size() + 1];
+        String[] opcionesValor = new String[ordenados.size() + 1];
+        opcionesDisplay[0] = opcionTodos;
+        opcionesValor[0] = null;
+
+        String seleccionActual = (tipo == FILTER_MOMENTO) ? momentoSeleccionado : tiempoSeleccionado;
+        String seleccionClave = seleccionActual != null
+                ? quitaDiacriticos(seleccionActual.trim().toLowerCase())
+                : null;
+        int checkedItem = 0;
+
+        int i = 1;
+        for (Map.Entry<String, String> entry : ordenados.entrySet()) {
+            String etiqueta = entry.getKey();
+            String clave = entry.getValue();
+            int count = conteoPorClave.containsKey(clave) ? conteoPorClave.get(clave) : 0;
+
+            opcionesDisplay[i] = etiqueta + " (" + count + ")";
+            opcionesValor[i] = etiqueta;
+            if (seleccionClave != null && seleccionClave.equals(clave)) {
+                checkedItem = i;
+            }
+            i++;
+        }
+
+        String titulo = (tipo == FILTER_MOMENTO) ? "Filtrar por Momento" : "Filtrar por Tiempo";
+        new MaterialAlertDialogBuilder(requireContext(), R.style.CustomMaterialDialog)
+                .setTitle(titulo)
+                .setSingleChoiceItems(opcionesDisplay, checkedItem, (dialog, which) -> {
+                    String elegido = opcionesValor[which];
+                    if (tipo == FILTER_MOMENTO) {
+                        momentoSeleccionado = elegido;
+                    } else {
+                        tiempoSeleccionado = elegido;
+                    }
+                    actualizarBotonesFiltro();
+                    filtrarYMostrar();
+                    dialog.dismiss();
+                })
+                .setNegativeButton("Cancelar", null)
+                .show();
+    }
+
+    private void limpiarFiltrosLiturgicos() {
+        momentoSeleccionado = null;
+        tiempoSeleccionado = null;
+        actualizarBotonesFiltro();
+        filtrarYMostrar();
+    }
+
+    private void actualizarBotonesFiltro() {
+        if (btnFiltroMomento != null) {
+            btnFiltroMomento.setText(momentoSeleccionado != null ? "Momento: " + momentoSeleccionado : "Momento");
+        }
+        if (btnFiltroTiempo != null) {
+            btnFiltroTiempo.setText(tiempoSeleccionado != null ? "Tiempo: " + tiempoSeleccionado : "Tiempo");
+        }
+        if (btnLimpiarFiltros != null) {
+            boolean hasAny = (momentoSeleccionado != null) || (tiempoSeleccionado != null);
+            btnLimpiarFiltros.setVisibility(hasAny ? View.VISIBLE : View.GONE);
+        }
+    }
+
+    private void filtrarYMostrar() {
+        String trimmed = textoBusqueda != null ? textoBusqueda.trim() : "";
+        boolean hasTextQuery = !trimmed.isEmpty();
+        boolean hasLiturgicalFilter = (momentoSeleccionado != null) || (tiempoSeleccionado != null);
+        boolean hasAnyFilter = hasTextQuery || hasLiturgicalFilter;
+
+        String q = quitaDiacriticos(trimmed.toLowerCase());
+        String momentoKey = momentoSeleccionado != null ? quitaDiacriticos(momentoSeleccionado.trim().toLowerCase()) : null;
+        String tiempoKey = tiempoSeleccionado != null ? quitaDiacriticos(tiempoSeleccionado.trim().toLowerCase()) : null;
+
+        List<Canto> listaFiltrada = new ArrayList<>();
+        for (Canto z : listaRespaldo) {
+            if (z == null || z.getNombre() == null) continue;
+
+            if (hasTextQuery) {
+                String nombre = quitaDiacriticos(z.getNombre().toLowerCase());
+                String autor = z.getAutor() != null ? quitaDiacriticos(z.getAutor().toLowerCase()) : "";
+                if (!nombre.contains(q) && !autor.contains(q)) {
+                    continue;
+                }
+            }
+
+            if (momentoKey != null && !contieneValorNormalizado(z.getMomentos(), momentoKey)) {
+                continue;
+            }
+
+            if (tiempoKey != null && !contieneValorNormalizado(z.getTiempos(), tiempoKey)) {
+                continue;
+            }
+
+            listaFiltrada.add(z);
+        }
+
+        if (adapter != null) {
+            adapter.actualizarLista(listaFiltrada);
+        }
+
+        boolean sinGrupoVisible = noGroupContainer != null && noGroupContainer.getVisibility() == View.VISIBLE;
+        if (sinGrupoVisible) {
+            if (containerSinResultados != null) containerSinResultados.setVisibility(View.GONE);
+            if (tvResumenFiltros != null) tvResumenFiltros.setVisibility(View.GONE);
+            return;
+        }
+
+        if (hasAnyFilter && listaFiltrada.isEmpty()) {
+            if (containerSinResultados != null) containerSinResultados.setVisibility(View.VISIBLE);
+            if (tvResumenFiltros != null) tvResumenFiltros.setVisibility(View.GONE);
+        } else {
+            if (containerSinResultados != null) containerSinResultados.setVisibility(View.GONE);
+            if (tvResumenFiltros != null) {
+                if (hasAnyFilter) {
+                    tvResumenFiltros.setVisibility(View.VISIBLE);
+                    tvResumenFiltros.setText(
+                            listaFiltrada.size() == 1
+                                    ? "1 canto encontrado"
+                                    : listaFiltrada.size() + " cantos encontrados"
+                    );
+                } else {
+                    tvResumenFiltros.setVisibility(View.GONE);
+                }
+            }
+        }
+    }
+
+    private boolean contieneValorNormalizado(List<String> valores, String targetKey) {
+        if (valores == null || valores.isEmpty()) return false;
+        for (String val : valores) {
+            if (val == null) continue;
+            if (quitaDiacriticos(val.trim().toLowerCase()).equals(targetKey)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     // Buscador optimizado: No recrea el Adaptador en cada tecla presionada
     private final SearchView.OnQueryTextListener oyente = new SearchView.OnQueryTextListener() {
         @Override
@@ -262,27 +481,8 @@ public class ListaCantosFragment extends Fragment {
 
         @Override
         public boolean onQueryTextChange(String s) {
-            int longitud = s.length();
-            List<Canto> listaFiltrada = new ArrayList<>();
-
-            if (longitud == 0) {
-                listaFiltrada.addAll(listaRespaldo);
-            } else {
-                for (Canto z : listaRespaldo) {
-                    if (z != null && z.getNombre() != null) {
-                        String busqueda = quitaDiacriticos(s.toLowerCase());
-                        String actual = quitaDiacriticos(z.getNombre().toLowerCase());
-                        if (actual.contains(busqueda)) {
-                            listaFiltrada.add(z);
-                        }
-                    }
-                }
-            }
-
-            if (adapter != null) {
-                adapter.actualizarLista(listaFiltrada);
-            }
-
+            textoBusqueda = s != null ? s : "";
+            filtrarYMostrar();
             return true;
         }
     };

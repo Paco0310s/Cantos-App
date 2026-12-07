@@ -30,7 +30,7 @@ public class CantosRepository {
     }
 
     public Task<DataSnapshot> getAllCantos() {
-        return cantosRef.orderByChild("nombre").get();
+        return cantosRef.get();
     }
 
     public Query getAllCantosQuery() {

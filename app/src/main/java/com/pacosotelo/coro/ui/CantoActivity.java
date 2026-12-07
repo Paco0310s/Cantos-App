@@ -57,6 +57,7 @@ import com.pacosotelo.coro.R;
 import com.pacosotelo.coro.modelos.Esquema;
 import com.pacosotelo.coro.tools.Constantes;
 import com.pacosotelo.coro.tools.EdgeToEdgeHelper;
+import com.pacosotelo.coro.tools.FavoritosManager;
 import com.pacosotelo.coro.tools.Transiciones;
 import com.pacosotelo.coro.tools.TemplatePDF;
 import com.pacosotelo.coro.modelos.Canto;
@@ -86,6 +87,8 @@ public class CantoActivity extends AppCompatActivity {
     private Canto canto;
     private Esquema esquema;
     private boolean tonosQuitados = false;
+    private MenuItem menuItemFavorito;
+    private boolean esFavorito = false;
     private FloatingActionButton bAtras, bSiguiente;
     private boolean bandera;
     private AtomicInteger indice;
@@ -341,6 +344,7 @@ public class CantoActivity extends AppCompatActivity {
 
         barra();
         letra();
+        actualizarEstadoFavorito();
     }
 
     public void regresar() {
@@ -357,14 +361,29 @@ public class CantoActivity extends AppCompatActivity {
     @Override
     public boolean onCreateOptionsMenu(@NonNull Menu menu){
         getMenuInflater().inflate(R.menu.menu_canto,menu);
+        menuItemFavorito = menu.findItem(R.id.favorito);
+        actualizarEstadoFavorito();
         return true;
+    }
+
+    @Override
+    public boolean onPrepareOptionsMenu(Menu menu) {
+        if (FavoritosManager.isGuest()) {
+            MenuItem modItem = menu.findItem(R.id.modificar);
+            MenuItem delItem = menu.findItem(R.id.eliminar);
+            if (modItem != null) modItem.setVisible(false);
+            if (delItem != null) delItem.setVisible(false);
+        }
+        return super.onPrepareOptionsMenu(menu);
     }
 
     @SuppressLint("NonConstantResourceId")
     @Override
     public boolean onOptionsItemSelected(MenuItem item) {
         int itemId = item.getItemId();
-        if (itemId == R.id.pdf) {
+        if (itemId == R.id.favorito) {
+            toggleFavorito();
+        } else if (itemId == R.id.pdf) {
             crearPDF();
         } else if (itemId == R.id.modificar) {
             if(bandera) {
@@ -412,10 +431,45 @@ public class CantoActivity extends AppCompatActivity {
         if (canto != null) {
             barra();
             letra();
+            actualizarEstadoFavorito();
             if (tonosQuitados) {
                 quitarTonos();
             }
         }
+    }
+
+    private void actualizarEstadoFavorito() {
+        if (canto == null || canto.getId() == null || canto.getId().trim().isEmpty()) {
+            esFavorito = false;
+            actualizarIconoFavorito();
+            return;
+        }
+        final String cantoId = canto.getId();
+        FavoritosManager.isFavorite(this, cantoId, isFav -> {
+            if (canto != null && cantoId.equals(canto.getId())) {
+                esFavorito = isFav;
+                actualizarIconoFavorito();
+            }
+        });
+    }
+
+    private void toggleFavorito() {
+        if (canto == null) return;
+        FavoritosManager.toggleFavorite(this, canto, newState -> {
+            esFavorito = newState;
+            actualizarIconoFavorito();
+            Toast.makeText(
+                    this,
+                    newState ? "Agregado a favoritos" : "Quitado de favoritos",
+                    Toast.LENGTH_SHORT
+            ).show();
+        });
+    }
+
+    private void actualizarIconoFavorito() {
+        if (menuItemFavorito == null) return;
+        menuItemFavorito.setIcon(esFavorito ? R.drawable.ic_favorite : R.drawable.ic_favorite_border);
+        menuItemFavorito.setTitle(esFavorito ? "Quitar de favoritos" : "Agregar a favoritos");
     }
 
     private void barra() {

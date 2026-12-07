@@ -27,6 +27,7 @@ import androidx.fragment.app.Fragment;
 
 import com.google.android.material.button.MaterialButton;
 import com.pacosotelo.coro.R;
+import com.pacosotelo.coro.tools.FavoritosManager;
 import com.pacosotelo.coro.tools.MenuHelper;
 
 import java.util.Locale;
@@ -88,6 +89,11 @@ public class AfinadorFragment extends Fragment {
         MenuItem buscarItem = menu.findItem(R.id.buscar);
         if (buscarItem != null) {
             buscarItem.setVisible(false);
+        }
+
+        MenuItem cerrarSesionItem = menu.findItem(R.id.cerrarSesion);
+        if (cerrarSesionItem != null && FavoritosManager.isGuest()) {
+            cerrarSesionItem.setTitle("Iniciar sesión");
         }
 
         super.onCreateOptionsMenu(menu, inflater);

@@ -142,13 +142,16 @@ public class CantosViewModel extends ViewModel {
         isLoading.setValue(true);
         cantosRepository.getAllCantos().addOnCompleteListener(task -> {
             isLoading.setValue(false);
-            if (task.isSuccessful()) {
+            if (task.isSuccessful() && task.getResult() != null) {
                 List<Canto> lista = new ArrayList<>();
                 for (DataSnapshot objSnap : task.getResult().getChildren()) {
                     if (objSnap != null) {
                         try {
                             Canto c = objSnap.getValue(Canto.class);
                             if (c != null) {
+                                if (c.getId() == null || c.getId().trim().isEmpty()) {
+                                    c.setId(objSnap.getKey());
+                                }
                                 lista.add(c);
                             }
                         } catch (Exception e) {
@@ -156,8 +159,10 @@ public class CantosViewModel extends ViewModel {
                         }
                     }
                 }
+                sortCantos(lista);
                 todosCantosLiveData.setValue(lista);
             } else {
+                Log.e("CantosViewModel", "Error al cargar todos los cantos", task.getException());
                 errorMessage.setValue("Error al cargar todos los cantos");
             }
         });
@@ -214,9 +219,17 @@ public class CantosViewModel extends ViewModel {
 
     private void sortCantos(List<Canto> lista) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-            lista.sort((c1, c2) -> c1.getNombre().compareToIgnoreCase(c2.getNombre()));
+            lista.sort((c1, c2) -> {
+                String n1 = (c1 != null && c1.getNombre() != null) ? c1.getNombre() : "";
+                String n2 = (c2 != null && c2.getNombre() != null) ? c2.getNombre() : "";
+                return n1.compareToIgnoreCase(n2);
+            });
         } else {
-            Collections.sort(lista, (c1, c2) -> c1.getNombre().compareToIgnoreCase(c2.getNombre()));
+            Collections.sort(lista, (c1, c2) -> {
+                String n1 = (c1 != null && c1.getNombre() != null) ? c1.getNombre() : "";
+                String n2 = (c2 != null && c2.getNombre() != null) ? c2.getNombre() : "";
+                return n1.compareToIgnoreCase(n2);
+            });
         }
     }
 
