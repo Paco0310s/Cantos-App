@@ -24,6 +24,7 @@ import com.pacosotelo.coro.modelos.Canto;
 import com.pacosotelo.coro.ui.CantoActivity;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 
 public class AdaptadorCantos extends RecyclerView.Adapter<AdaptadorCantos.ViewHolder> {
     private final LayoutInflater mInflater;
@@ -58,6 +59,12 @@ public class AdaptadorCantos extends RecyclerView.Adapter<AdaptadorCantos.ViewHo
     }
 
     public void actualizarLista(List<Canto> nuevaLista) {
+        List<Canto> safeLista = (nuevaLista != null) ? nuevaLista : new ArrayList<>();
+        if (safeLista == this.listaCantos) {
+            safeLista = new ArrayList<>(safeLista);
+        }
+        final List<Canto> finalNuevaLista = safeLista;
+
         DiffUtil.DiffResult diffResult = DiffUtil.calculateDiff(new DiffUtil.Callback() {
             @Override
             public int getOldListSize() {
@@ -66,22 +73,36 @@ public class AdaptadorCantos extends RecyclerView.Adapter<AdaptadorCantos.ViewHo
 
             @Override
             public int getNewListSize() {
-                return nuevaLista.size();
+                return finalNuevaLista.size();
             }
 
             @Override
             public boolean areItemsTheSame(int oldItemPosition, int newItemPosition) {
-                return listaCantos.get(oldItemPosition).getId().equals(nuevaLista.get(newItemPosition).getId());
+                Canto oldC = listaCantos.get(oldItemPosition);
+                Canto newC = finalNuevaLista.get(newItemPosition);
+                if (oldC == null || newC == null || oldC.getId() == null || newC.getId() == null) {
+                    return false;
+                }
+                return oldC.getId().equals(newC.getId());
             }
 
             @Override
             public boolean areContentsTheSame(int oldItemPosition, int newItemPosition) {
-                return listaCantos.get(oldItemPosition).getNombre().equals(nuevaLista.get(newItemPosition).getNombre());
+                Canto oldC = listaCantos.get(oldItemPosition);
+                Canto newC = finalNuevaLista.get(newItemPosition);
+                if (oldC == null || newC == null) {
+                    return false;
+                }
+                return Objects.equals(oldC.getNombre(), newC.getNombre())
+                        && Objects.equals(oldC.getMomentos(), newC.getMomentos())
+                        && Objects.equals(oldC.getTiempos(), newC.getTiempos())
+                        && Objects.equals(oldC.getTono(), newC.getTono())
+                        && Objects.equals(oldC.getAutor(), newC.getAutor());
             }
         });
 
         this.listaCantos.clear();
-        this.listaCantos.addAll(nuevaLista);
+        this.listaCantos.addAll(finalNuevaLista);
         diffResult.dispatchUpdatesTo(this);
     }
 
@@ -101,14 +122,22 @@ public class AdaptadorCantos extends RecyclerView.Adapter<AdaptadorCantos.ViewHo
             cv = itemView.findViewById(R.id.cvCanto);
 
             itemView.setOnClickListener(v -> {
-                Canto canto = listaCantos.get(getAbsoluteAdapterPosition());
+                int pos = getAbsoluteAdapterPosition();
+                if (pos == RecyclerView.NO_POSITION || pos < 0 || pos >= listaCantos.size()) {
+                    return;
+                }
+                Canto canto = listaCantos.get(pos);
+                if (canto == null) {
+                    return;
+                }
 
-                // Toast.makeText(contexto, canto.getId(), Toast.LENGTH_SHORT).show();
                 Intent i = new Intent(contexto, CantoActivity.class);
-                i.putExtra("canto",canto);
+                i.putExtra("canto", canto);
 
                 contexto.startActivity(i);
-                Transiciones.left((Activity) contexto);
+                if (contexto instanceof Activity) {
+                    Transiciones.left((Activity) contexto);
+                }
             });
 
             /*bOpciones.setOnClickListener(v -> {
@@ -127,9 +156,10 @@ public class AdaptadorCantos extends RecyclerView.Adapter<AdaptadorCantos.ViewHo
         }
 
         private void bindData(final Canto canto) {
-            nombreCanto.setText(canto.getNombre());
-            momentoCanto.setText(canto.getMomentos().toString());
-            tiempoCanto.setText(canto.getTiempos().toString());
+            if (canto == null) return;
+            nombreCanto.setText(canto.getNombre() != null ? canto.getNombre() : "");
+            momentoCanto.setText(canto.getMomentos() != null ? canto.getMomentos().toString() : "[]");
+            tiempoCanto.setText(canto.getTiempos() != null ? canto.getTiempos().toString() : "[]");
         }
 
     }

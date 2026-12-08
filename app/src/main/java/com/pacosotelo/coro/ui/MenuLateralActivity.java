@@ -2,31 +2,29 @@ package com.pacosotelo.coro.ui;
 
 import android.Manifest;
 import android.annotation.SuppressLint;
-import android.app.Activity;
-import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
-import android.graphics.Bitmap;
-import android.net.Uri;
+// import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
-import android.provider.MediaStore;
-import android.util.Log;
 import android.view.Menu;
 import android.view.MenuItem;
 import android.view.View;
 import android.widget.TextView;
 import android.widget.Toast;
 import android.content.SharedPreferences;
-import androidx.appcompat.app.AppCompatDelegate;
+
+import androidx.activity.result.ActivityResultLauncher;
+// import androidx.activity.result.PickVisualMediaRequest;
+import androidx.activity.result.contract.ActivityResultContracts;
+import androidx.core.content.ContextCompat;
+// import androidx.core.content.FileProvider;
 
 import com.google.android.gms.tasks.Task;
 import com.google.android.material.navigation.NavigationView;
 import androidx.annotation.NonNull;
-import androidx.annotation.Nullable;
-import androidx.appcompat.view.ContextThemeWrapper;
-import androidx.appcompat.widget.PopupMenu;
-import androidx.core.app.ActivityCompat;
+// import androidx.appcompat.view.ContextThemeWrapper;
+// import androidx.appcompat.widget.PopupMenu;
 import androidx.navigation.NavController;
 import androidx.navigation.NavGraph;
 import androidx.navigation.Navigation;
@@ -38,10 +36,6 @@ import androidx.appcompat.app.AppCompatActivity;
 import com.google.android.play.core.review.ReviewInfo;
 import com.google.android.play.core.review.ReviewManager;
 import com.google.android.play.core.review.ReviewManagerFactory;
-import com.google.firebase.database.DatabaseReference;
-import com.google.firebase.database.FirebaseDatabase;
-import com.google.firebase.storage.FirebaseStorage;
-import com.google.firebase.storage.StorageReference;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.pacosotelo.coro.R;
 import com.pacosotelo.coro.databinding.ActivityMenuLateralBinding;
@@ -52,7 +46,7 @@ import com.pacosotelo.coro.tools.FavoritosManager;
 import com.pacosotelo.coro.tools.MenuHelper;
 import com.pacosotelo.coro.tools.Transiciones;
 import com.squareup.picasso.Picasso;
-import java.io.ByteArrayOutputStream;
+// import java.io.File;
 import de.hdodenhof.circleimageview.CircleImageView;
 import androidx.lifecycle.ViewModelProvider;
 import com.pacosotelo.coro.viewmodel.GruposViewModel;
@@ -65,6 +59,41 @@ public class MenuLateralActivity extends AppCompatActivity {
     private GruposViewModel gruposViewModel;
     private NavController navController;
     private NavigationView navigationView;
+
+    // Subida de foto de perfil deshabilitada temporalmente
+    /*
+    private Uri pendingCameraPhotoUri;
+
+    private final ActivityResultLauncher<PickVisualMediaRequest> pickPhotoLauncher =
+            registerForActivityResult(new ActivityResultContracts.PickVisualMedia(), uri -> {
+                if (uri != null) {
+                    civFoto.setImageURI(uri);
+                    subirImagen(uri);
+                }
+            });
+
+    private final ActivityResultLauncher<Uri> takePictureLauncher =
+            registerForActivityResult(new ActivityResultContracts.TakePicture(), success -> {
+                if (Boolean.TRUE.equals(success) && pendingCameraPhotoUri != null) {
+                    civFoto.setImageURI(pendingCameraPhotoUri);
+                    subirImagen(pendingCameraPhotoUri);
+                }
+            });
+
+    private final ActivityResultLauncher<String> cameraPermissionLauncher =
+            registerForActivityResult(new ActivityResultContracts.RequestPermission(), isGranted -> {
+                if (Boolean.TRUE.equals(isGranted)) {
+                    abrirCamara();
+                } else {
+                    Toast.makeText(this, "No se pudo acceder a la cámara: permiso denegado", Toast.LENGTH_SHORT).show();
+                }
+            });
+    */
+
+    private final ActivityResultLauncher<String> notificationPermissionLauncher =
+            registerForActivityResult(new ActivityResultContracts.RequestPermission(), isGranted -> {
+                // El usuario decide si recibe notificaciones push del grupo
+            });
 
     @SuppressLint("NonConstantResourceId")
     @Override
@@ -142,12 +171,15 @@ public class MenuLateralActivity extends AppCompatActivity {
 
         gruposViewModel = new ViewModelProvider(this).get(GruposViewModel.class);
 
+        // Subida de foto de perfil deshabilitada temporalmente
+        /*
         gruposViewModel.getPhotoUploadSuccess().observe(this, photoUrl -> {
             if (photoUrl != null && !photoUrl.isEmpty()) {
                 Picasso.get().load(photoUrl).into(civFoto);
                 Toast.makeText(this, "Se ha subido la imagen", Toast.LENGTH_SHORT).show();
             }
         });
+        */
 
         gruposViewModel.getErrorMessage().observe(this, error -> {
             if (error != null && !error.isEmpty()) {
@@ -163,6 +195,14 @@ public class MenuLateralActivity extends AppCompatActivity {
 
             String foto = usuario.getFoto();
             if(foto != null && !foto.isEmpty()) Picasso.get().load(foto).into(civFoto);
+            // Subida de foto de perfil deshabilitada temporalmente
+            // civFoto.setOnClickListener(v -> foto());
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+                    && ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
+                    != PackageManager.PERMISSION_GRANTED) {
+                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS);
+            }
         } else {
             Constantes.usuario = null;
             Constantes.GRUPO_SELECCIONADO = "";
@@ -292,99 +332,59 @@ public class MenuLateralActivity extends AppCompatActivity {
                 || super.onSupportNavigateUp();
     }
 
-    @Override
-    public void onRequestPermissionsResult(int requestCode, @NonNull String[] permissions, @NonNull int[] grantResults) {
-        if (requestCode == 2){
-            if (permissions.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED){
-                abrirCamara();
-            }else{
-                Toast.makeText(this, "No se pudo acceder a la camara: permiso denegado", Toast.LENGTH_SHORT).show();
-            }
-        }
-        if (requestCode == 1){
-            if (permissions.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED){
-                abrirGaleria();
-            }else{
-                Toast.makeText(this, "No se pudo acceder a la galeria: permiso denegado", Toast.LENGTH_SHORT).show();
-            }
-        }
-        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
-    }
-
+    // Subida de foto de perfil deshabilitada temporalmente
+    /*
     private void foto() {
         final PopupMenu popupMenu = new PopupMenu(new ContextThemeWrapper(MenuLateralActivity.this, R.style.CustomPopupMenuStyle), civFoto);
         popupMenu.getMenuInflater().inflate(R.menu.menu_foto, popupMenu.getMenu());
         popupMenu.setOnMenuItemClickListener(menuItem -> {
-            switch (menuItem.getItemId()) {
-                case R.id.agregar_foto:
-                    if(ActivityCompat.checkSelfPermission(MenuLateralActivity.this, Manifest.permission.READ_EXTERNAL_STORAGE)
-                            == PackageManager.PERMISSION_GRANTED){
-                        abrirGaleria();
-                    }else{
-                        ActivityCompat.requestPermissions(MenuLateralActivity.this, new String[]{Manifest.permission.READ_EXTERNAL_STORAGE}, 1);
-                    }
-                    return true;
-                case R.id.tomar_foto:
-                    if(ActivityCompat.checkSelfPermission(MenuLateralActivity.this, Manifest.permission.CAMERA)
-                            == PackageManager.PERMISSION_GRANTED){
-                        abrirCamara();
-                    }else{
-                        ActivityCompat.requestPermissions(MenuLateralActivity.this, new String[]{Manifest.permission.CAMERA}, 2);
-                    }
-                    return true;
-                default:
-                    return false;
+            int itemId = menuItem.getItemId();
+            if (itemId == R.id.agregar_foto) {
+                abrirGaleria();
+                return true;
+            } else if (itemId == R.id.tomar_foto) {
+                if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA)
+                        == PackageManager.PERMISSION_GRANTED) {
+                    abrirCamara();
+                } else {
+                    cameraPermissionLauncher.launch(Manifest.permission.CAMERA);
+                }
+                return true;
             }
+            return false;
         });
         popupMenu.show();
     }
 
-    private void subirImagen(Uri FileUri){
-        if (usuario != null && usuario.getUid() != null) {
-            gruposViewModel.uploadUserPhoto(usuario, FileUri);
+    private void subirImagen(Uri fileUri) {
+        if (usuario != null && usuario.getUid() != null && fileUri != null) {
+            gruposViewModel.uploadUserPhoto(usuario, fileUri);
         }
     }
 
-    public Uri getImageUri(Context inContext, Bitmap inImage) {
-        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
-        inImage.compress(Bitmap.CompressFormat.JPEG, 100, bytes);
-        String path = MediaStore.Images.Media.insertImage(inContext.getContentResolver(), inImage, "Title", null);
-        return Uri.parse(path);
-    }
-
-    @Override
-    protected void onActivityResult(int requestCode, int resultCode, @Nullable Intent data) {
-        if (requestCode == 2){
-            if (resultCode == Activity.RESULT_OK){
-                assert data != null;
-                Bitmap bitmap = (Bitmap) data.getExtras().get("data");
-                civFoto.setImageBitmap(bitmap);
-                subirImagen(getImageUri(this,bitmap));
+    private void abrirCamara() {
+        try {
+            File cameraDir = new File(getCacheDir(), "camera");
+            if (!cameraDir.exists() && !cameraDir.mkdirs()) {
+                Toast.makeText(this, "No se pudo preparar la cámara", Toast.LENGTH_SHORT).show();
+                return;
             }
-        }
-        if (requestCode == 1){
-            if (resultCode == Activity.RESULT_OK){
-                assert data != null;
-                Uri path = data.getData();
-                civFoto.setImageURI(path);
-                subirImagen(path);
-            }
-        }
-        super.onActivityResult(requestCode, resultCode, data);
-    }
-
-    @SuppressLint("QueryPermissionsNeeded")
-    private void abrirCamara(){
-        Intent intent = new Intent(MediaStore.ACTION_IMAGE_CAPTURE);
-        if(intent.resolveActivity(getPackageManager()) != null) {
-            startActivityForResult(intent, 2);
+            File photoFile = new File(cameraDir, "profile_" + System.currentTimeMillis() + ".jpg");
+            pendingCameraPhotoUri = FileProvider.getUriForFile(
+                    this,
+                    getApplicationContext().getPackageName() + ".provider",
+                    photoFile
+            );
+            takePictureLauncher.launch(pendingCameraPhotoUri);
+        } catch (Exception e) {
+            Toast.makeText(this, "No se pudo abrir la cámara", Toast.LENGTH_SHORT).show();
         }
     }
 
-    @SuppressLint("IntentReset")
-    private void abrirGaleria(){
-        @SuppressLint("IntentReset") Intent intent = new Intent(Intent.ACTION_PICK, MediaStore.Images.Media.EXTERNAL_CONTENT_URI);
-        intent.setType("image/");
-        startActivityForResult(Intent.createChooser(intent,"Seleccione la Aplicación"), 1);
+    private void abrirGaleria() {
+        pickPhotoLauncher.launch(new PickVisualMediaRequest.Builder()
+                .setMediaType(ActivityResultContracts.PickVisualMedia.ImageOnly.INSTANCE)
+                .build());
     }
+    */
 }

@@ -63,10 +63,12 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Random;
 import java.util.TreeMap;
+import java.util.regex.Pattern;
 
 public class ListaCantosFragment extends Fragment {
     private static final int FILTER_MOMENTO = 1;
     private static final int FILTER_TIEMPO = 2;
+    private static final Pattern DIACRITICS_PATTERN = Pattern.compile("[\\p{InCombiningDiacriticalMarks}]");
 
     private List<Canto> listaCantos;
     private List<Canto> listaRespaldo;
@@ -189,6 +191,38 @@ public class ListaCantosFragment extends Fragment {
         lista.setLayoutManager(new LinearLayoutManager(getActivity()));
         lista.setAdapter(adapter);
 
+        gruposViewModel.getUsuarioLiveData().observe(getViewLifecycleOwner(), u -> {
+            if (u != null) {
+                Constantes.usuario = u;
+                if (u.getGrupos() == null || u.getGrupos().isEmpty() || u.getGrupoActual() == null || u.getGrupoActual().isEmpty()) {
+                    if (noGroupContainer != null) noGroupContainer.setVisibility(View.VISIBLE);
+                    if (containerFiltros != null) containerFiltros.setVisibility(View.GONE);
+                    if (containerSinResultados != null) containerSinResultados.setVisibility(View.GONE);
+                    if (tvResumenFiltros != null) tvResumenFiltros.setVisibility(View.GONE);
+                    if (lista != null) lista.setVisibility(View.GONE);
+                    if (fabNuevo != null) fabNuevo.setVisibility(View.INVISIBLE);
+                    if (shimmerCantos != null) {
+                        shimmerCantos.stopShimmer();
+                        shimmerCantos.setVisibility(View.GONE);
+                    }
+                    Constantes.GRUPO_SELECCIONADO = null;
+                } else {
+                    if (noGroupContainer != null) noGroupContainer.setVisibility(View.GONE);
+                    if (containerFiltros != null) containerFiltros.setVisibility(View.VISIBLE);
+                    if (lista != null) lista.setVisibility(View.VISIBLE);
+                    if (fabNuevo != null) fabNuevo.setVisibility(View.VISIBLE);
+                    if (ultimoGrupoId != null && !ultimoGrupoId.equals(u.getGrupoActual())) {
+                        momentoSeleccionado = null;
+                        tiempoSeleccionado = null;
+                        actualizarBotonesFiltro();
+                    }
+                    ultimoGrupoId = u.getGrupoActual();
+                    Constantes.GRUPO_SELECCIONADO = u.getGrupoActual();
+                    cargarCantos();
+                }
+            }
+        });
+
         inicializarFirebase();
 
         return root;
@@ -232,39 +266,8 @@ public class ListaCantosFragment extends Fragment {
             }
             return;
         }
-        
+
         gruposViewModel.startListeningUsuario(currentUser.getUid());
-        gruposViewModel.getUsuarioLiveData().observe(getViewLifecycleOwner(), u -> {
-            if (u != null) {
-                Constantes.usuario = u;
-                if (u.getGrupos() == null || u.getGrupos().isEmpty() || u.getGrupoActual() == null || u.getGrupoActual().isEmpty()) {
-                    if (noGroupContainer != null) noGroupContainer.setVisibility(View.VISIBLE);
-                    if (containerFiltros != null) containerFiltros.setVisibility(View.GONE);
-                    if (containerSinResultados != null) containerSinResultados.setVisibility(View.GONE);
-                    if (tvResumenFiltros != null) tvResumenFiltros.setVisibility(View.GONE);
-                    if (lista != null) lista.setVisibility(View.GONE);
-                    if (fabNuevo != null) fabNuevo.setVisibility(View.INVISIBLE);
-                    if (shimmerCantos != null) {
-                        shimmerCantos.stopShimmer();
-                        shimmerCantos.setVisibility(View.GONE);
-                    }
-                    Constantes.GRUPO_SELECCIONADO = null;
-                } else {
-                    if (noGroupContainer != null) noGroupContainer.setVisibility(View.GONE);
-                    if (containerFiltros != null) containerFiltros.setVisibility(View.VISIBLE);
-                    if (lista != null) lista.setVisibility(View.VISIBLE);
-                    if (fabNuevo != null) fabNuevo.setVisibility(View.VISIBLE);
-                    if (ultimoGrupoId != null && !ultimoGrupoId.equals(u.getGrupoActual())) {
-                        momentoSeleccionado = null;
-                        tiempoSeleccionado = null;
-                        actualizarBotonesFiltro();
-                    }
-                    ultimoGrupoId = u.getGrupoActual();
-                    Constantes.GRUPO_SELECCIONADO = u.getGrupoActual();
-                    cargarCantos();
-                }
-            }
-        });
     }
 
     private void cargarCantos() {
@@ -287,9 +290,9 @@ public class ListaCantosFragment extends Fragment {
     }
 
     public static String quitaDiacriticos(String s) {
-        s = Normalizer.normalize(s, Normalizer.Form.NFD);
-        s = s.replaceAll("[\\p{InCombiningDiacriticalMarks}]", "");
-        return s;
+        if (s == null) return "";
+        String normalized = Normalizer.normalize(s, Normalizer.Form.NFD);
+        return DIACRITICS_PATTERN.matcher(normalized).replaceAll("");
     }
 
     private void mostrarDialogoFiltro(int tipo) {

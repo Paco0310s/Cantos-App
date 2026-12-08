@@ -43,8 +43,8 @@ import com.pacosotelo.coro.R;
 import com.pacosotelo.coro.modelos.Canto;
 import com.pacosotelo.coro.tools.Constantes;
 import com.pacosotelo.coro.tools.EdgeToEdgeHelper;
+import com.pacosotelo.coro.tools.FechaHelper;
 
-import java.time.LocalDateTime;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.ArrayList;
@@ -491,15 +491,17 @@ public class NuevoCantoActivity extends AppCompatActivity {
             return;
         }
 
-        String app = switch (Constantes.GRUPO_SELECCIONADO) {
-            case "1ddb5b17-58ec-47aa-a6f5-297b26b06c2b" -> "SJTJ";
-            case "2920155f-81ad-4ad6-9706-e92c8a057408" -> "SAP";
-            case "816df4f3-542a-477a-b508-9b990f01ba47" -> "SJT";
-            default -> "";
-        };
+        if (currentUser == null) {
+            Toast.makeText(this, getString(R.string.msg_no_usuario), Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if (Constantes.GRUPO_SELECCIONADO == null || Constantes.GRUPO_SELECCIONADO.trim().isEmpty()) {
+            Toast.makeText(this, getString(R.string.msg_grupo_necesario_canto), Toast.LENGTH_SHORT).show();
+            return;
+        }
 
         Canto canto_mod = new Canto();
-        canto_mod.setApp(app);
+        canto_mod.setApp("");
         canto_mod.setGrupo_id(Constantes.GRUPO_SELECCIONADO);
         canto_mod.setNombre(etNombre.getText().toString().trim());
         if (etAutor != null) canto_mod.setAutor(etAutor.getText().toString().trim());
@@ -508,19 +510,14 @@ public class NuevoCantoActivity extends AppCompatActivity {
         canto_mod.setMomentos(momentosSeleccionados);
         canto_mod.setTiempos(tiemposSeleccionados);
 
-        LocalDateTime fechaActual = null;
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            fechaActual = LocalDateTime.now();
-        }
+        String fechaIso = FechaHelper.ahoraIso();
 
         switch (tipo) {
             case 0:
                 canto_mod.setId(UUID.randomUUID().toString());
-
-                assert currentUser != null;
                 canto_mod.setCreado_por(currentUser.getUid());
                 canto_mod.setModificado_por(currentUser.getUid());
-                canto_mod.setFecha_creacion(fechaActual.toString());
+                canto_mod.setFecha_creacion(fechaIso);
 
                 dr.child(canto_mod.getId()).setValue(canto_mod);
                 Log.d("FIREBASE_TRACE", "=====================> DATOS GUARDADOS CON ÉXITO: Canto (" + canto_mod.getId() + ")");
@@ -543,10 +540,10 @@ public class NuevoCantoActivity extends AppCompatActivity {
                 break;
             case 1:
                 canto_mod.setId(canto.getId());
-
-                assert currentUser != null;
+                canto_mod.setCreado_por(canto.getCreado_por());
+                canto_mod.setFecha_creacion(canto.getFecha_creacion());
                 canto_mod.setModificado_por(currentUser.getUid());
-                canto_mod.setFecha_modificacion(fechaActual.toString());
+                canto_mod.setFecha_modificacion(fechaIso);
 
                 dr.child(canto_mod.getId()).setValue(canto_mod);
                 Log.d("FIREBASE_TRACE", "=====================> DATOS ACTUALIZADOS CON ÉXITO: Canto (" + canto_mod.getId() + ")");

@@ -77,12 +77,17 @@ public class CantosViewModel extends ViewModel {
     }
 
     public void refreshCantosByGrupo(String grupoId) {
+        stopListeningCantos();
         startListeningCantosByGrupo(grupoId);
     }
 
     public void startListeningCantosByGrupo(String grupoId) {
         if (grupoId == null || grupoId.trim().isEmpty()) {
             isLoading.setValue(false);
+            return;
+        }
+
+        if (grupoId.equals(lastGrupoId) && activeCantosListener != null) {
             return;
         }
 

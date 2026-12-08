@@ -42,7 +42,7 @@ public class AfinadorFragment extends Fragment {
     private MaterialButton bStartStopTuner;
 
     private AudioRecord audioRecord;
-    private boolean isRecording = false;
+    private volatile boolean isRecording = false;
     private Thread recordingThread;
 
     private final ActivityResultLauncher<String> requestPermissionLauncher =
@@ -182,6 +182,7 @@ public class AfinadorFragment extends Fragment {
 
         if (getActivity() != null) {
             getActivity().runOnUiThread(() -> {
+                if (!isAdded() || getContext() == null) return;
                 bStartStopTuner.setText("Iniciar Afinador");
                 tvNoteName.setText("--");
                 tvNoteName.setTextColor(ContextCompat.getColor(requireContext(), R.color.card_title_color));
@@ -317,6 +318,12 @@ public class AfinadorFragment extends Fragment {
             tvTuningStatus.setText("BAJAR ⬇️");
             tvTuningStatus.setTextColor(Color.parseColor("#FF5722"));
         }
+    }
+
+    @Override
+    public void onPause() {
+        super.onPause();
+        stopTuner();
     }
 
     @Override

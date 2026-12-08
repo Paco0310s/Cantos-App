@@ -1,6 +1,6 @@
 package com.pacosotelo.coro.viewmodel;
 
-import android.net.Uri;
+// import android.net.Uri;
 import android.os.Build;
 import android.util.Log;
 
@@ -21,8 +21,13 @@ import com.pacosotelo.coro.tools.Constantes;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Iterator;
 import java.util.List;
+import java.util.Map;
 import java.util.Random;
+import java.util.Set;
 import java.util.UUID;
 
 public class GruposViewModel extends ViewModel {
@@ -34,10 +39,12 @@ public class GruposViewModel extends ViewModel {
     private MutableLiveData<Usuario> usuarioLiveData = new MutableLiveData<>();
     private MutableLiveData<Boolean> groupOperationSuccess = new MutableLiveData<>();
     private MutableLiveData<String> groupCreatedMessage = new MutableLiveData<>();
-    private MutableLiveData<String> photoUploadSuccess = new MutableLiveData<>();
+    // Subida de foto de perfil deshabilitada temporalmente
+    // private MutableLiveData<String> photoUploadSuccess = new MutableLiveData<>();
 
     private ValueEventListener userListener;
-    private ValueEventListener gruposListener;
+    private final Map<String, ValueEventListener> grupoListeners = new HashMap<>();
+    private final Map<String, Grupo> gruposMap = new HashMap<>();
 
     public GruposViewModel() {
         gruposRepository = new GruposRepository();
@@ -71,9 +78,12 @@ public class GruposViewModel extends ViewModel {
         groupCreatedMessage.setValue(null);
     }
 
+    // Subida de foto de perfil deshabilitada temporalmente
+    /*
     public LiveData<String> getPhotoUploadSuccess() {
         return photoUploadSuccess;
     }
+    */
 
     public void startListeningUsuario(String uid) {
         if (uid == null || uid.isEmpty()) return;
@@ -107,51 +117,62 @@ public class GruposViewModel extends ViewModel {
     }
 
     private void startListeningGrupos(Usuario usuario) {
-        if (usuario == null || usuario.getGrupos() == null || usuario.getGrupos().isEmpty()) {
+        List<String> userGroupIds = (usuario != null && usuario.getGrupos() != null)
+                ? usuario.getGrupos()
+                : Collections.emptyList();
+
+        Set<String> activeSet = new HashSet<>(userGroupIds);
+
+        // Detener listeners de grupos a los que el usuario ya no pertenece
+        Iterator<Map.Entry<String, ValueEventListener>> it = grupoListeners.entrySet().iterator();
+        while (it.hasNext()) {
+            Map.Entry<String, ValueEventListener> entry = it.next();
+            if (!activeSet.contains(entry.getKey())) {
+                gruposRepository.getGruposRef().child(entry.getKey()).removeEventListener(entry.getValue());
+                gruposMap.remove(entry.getKey());
+                it.remove();
+            }
+        }
+
+        if (activeSet.isEmpty()) {
+            gruposMap.clear();
             gruposLiveData.setValue(new ArrayList<>());
             return;
         }
 
-        for (String gUuid : usuario.getGrupos()) {
-            gruposRepository.addMiembroToGrupo(gUuid, usuario.getUid());
-            if ("mYW9YLYZPmZdhaSwSS0ONF0EUe53".equals(usuario.getUid())) {
-                gruposRepository.getGruposRef().child(gUuid).child("admin_id").setValue(usuario.getUid());
-                gruposRepository.addAdminToGrupo(gUuid, usuario.getUid());
+        for (final String gUuid : activeSet) {
+            if (gUuid == null || gUuid.trim().isEmpty() || grupoListeners.containsKey(gUuid)) {
+                continue;
             }
-        }
 
-        if (gruposListener != null) {
-            gruposRepository.getGruposRef().removeEventListener(gruposListener);
-        }
-
-        gruposListener = new ValueEventListener() {
-            @Override
-            public void onDataChange(@NonNull DataSnapshot snapshot) {
-                Usuario currentUser = usuarioLiveData.getValue();
-                if (currentUser == null || currentUser.getGrupos() == null) return;
-                
-                List<Grupo> lista = new ArrayList<>();
-                for (String grupoUuid : currentUser.getGrupos()) {
-                    DataSnapshot gSnap = snapshot.child(grupoUuid);
-                    if (gSnap.exists()) {
-                        Grupo g = gSnap.getValue(Grupo.class);
+            ValueEventListener listener = new ValueEventListener() {
+                @Override
+                public void onDataChange(@NonNull DataSnapshot snapshot) {
+                    if (snapshot.exists()) {
+                        Grupo g = snapshot.getValue(Grupo.class);
                         if (g != null) {
-                            lista.add(g);
+                            if (g.getUuid() == null || g.getUuid().isEmpty()) {
+                                g.setUuid(gUuid);
+                            }
+                            gruposMap.put(gUuid, g);
                         }
+                    } else {
+                        gruposMap.remove(gUuid);
                     }
+                    List<Grupo> lista = new ArrayList<>(gruposMap.values());
+                    sortGrupos(lista);
+                    gruposLiveData.setValue(lista);
                 }
-                sortGrupos(lista);
-                gruposLiveData.setValue(lista);
-            }
 
-            @Override
-            public void onCancelled(@NonNull DatabaseError error) {
-                // Silenciamos este error ya que suele ocurrir intencionalmente al cerrar sesión
-                // errorMessage.setValue("Error al escuchar grupos en tiempo real: " + error.getMessage());
-            }
-        };
+                @Override
+                public void onCancelled(@NonNull DatabaseError error) {
+                    // Silenciado intencionalmente ante cierre de sesión o cambio de permisos
+                }
+            };
 
-        gruposRepository.getGruposRef().addValueEventListener(gruposListener);
+            grupoListeners.put(gUuid, listener);
+            gruposRepository.getGruposRef().child(gUuid).addValueEventListener(listener);
+        }
     }
 
     public void stopListening() {
@@ -159,15 +180,18 @@ public class GruposViewModel extends ViewModel {
             gruposRepository.getUsuariosRef().child(usuarioLiveData.getValue().getUid()).removeEventListener(userListener);
             userListener = null;
         }
-        if (gruposListener != null) {
-            gruposRepository.getGruposRef().removeEventListener(gruposListener);
-            gruposListener = null;
+        for (Map.Entry<String, ValueEventListener> entry : grupoListeners.entrySet()) {
+            gruposRepository.getGruposRef().child(entry.getKey()).removeEventListener(entry.getValue());
         }
+        grupoListeners.clear();
+        gruposMap.clear();
     }
 
     public void setGrupoActual(Usuario usuario, String nuevoGrupoId) {
         usuario.setGrupoActual(nuevoGrupoId);
-        gruposRepository.updateUsuario(usuario).addOnCompleteListener(task -> {
+        Map<String, Object> updates = new HashMap<>();
+        updates.put("grupoActual", nuevoGrupoId);
+        gruposRepository.updateUsuarioCampos(usuario.getUid(), updates).addOnCompleteListener(task -> {
             if (task.isSuccessful()) {
                 FirebaseMessaging.getInstance().subscribeToTopic("grupo_" + nuevoGrupoId);
                 groupOperationSuccess.setValue(true);
@@ -204,7 +228,11 @@ public class GruposViewModel extends ViewModel {
                 gruposRepository.addMiembroToGrupo(uuid, usuario.getUid());
                 gruposRepository.addAdminToGrupo(uuid, usuario.getUid());
 
-                gruposRepository.updateUsuario(usuario).addOnCompleteListener(updateTask -> {
+                Map<String, Object> updates = new HashMap<>();
+                updates.put("grupos", userGrupos);
+                updates.put("grupoActual", uuid);
+
+                gruposRepository.updateUsuarioCampos(usuario.getUid(), updates).addOnCompleteListener(updateTask -> {
                     isLoading.setValue(false);
                     if (updateTask.isSuccessful()) {
                         Constantes.usuario = usuario;
@@ -261,7 +289,11 @@ public class GruposViewModel extends ViewModel {
                         final Grupo finalGrupoEncontrado = grupoEncontrado;
                         
                         // Guardar en la base de datos de manera secuencial (primero actualizar usuario, luego grupo)
-                        gruposRepository.updateUsuario(usuario).addOnCompleteListener(updateTask -> {
+                        Map<String, Object> updates = new HashMap<>();
+                        updates.put("grupos", userGrupos);
+                        updates.put("grupoActual", grupoEncontrado.getUuid());
+
+                        gruposRepository.updateUsuarioCampos(usuario.getUid(), updates).addOnCompleteListener(updateTask -> {
                             if (updateTask.isSuccessful()) {
                                 gruposRepository.addMiembroToGrupo(finalGrupoEncontrado.getUuid(), usuario.getUid())
                                     .addOnCompleteListener(memberTask -> {
@@ -295,12 +327,16 @@ public class GruposViewModel extends ViewModel {
         });
     }
 
+    // Subida de foto de perfil deshabilitada temporalmente
+    /*
     public void uploadUserPhoto(Usuario usuario, Uri photoUri) {
         isLoading.setValue(true);
         gruposRepository.uploadUserPhoto(usuario.getUid(), photoUri).addOnSuccessListener(taskSnapshot -> {
             gruposRepository.getPhotoDownloadUrl(usuario.getUid()).addOnSuccessListener(uri -> {
                 usuario.setFoto(uri.toString());
-                gruposRepository.updateUsuario(usuario).addOnCompleteListener(task -> {
+                Map<String, Object> updates = new HashMap<>();
+                updates.put("foto", uri.toString());
+                gruposRepository.updateUsuarioCampos(usuario.getUid(), updates).addOnCompleteListener(task -> {
                     isLoading.setValue(false);
                     if (task.isSuccessful()) {
                         photoUploadSuccess.setValue(uri.toString());
@@ -317,6 +353,7 @@ public class GruposViewModel extends ViewModel {
             errorMessage.setValue("Error al subir la imagen");
         });
     }
+    */
 
     private String generarCodigoAleatorio() {
         String caracteres = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";

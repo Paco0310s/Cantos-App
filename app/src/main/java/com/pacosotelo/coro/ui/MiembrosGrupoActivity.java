@@ -34,7 +34,10 @@ import com.pacosotelo.coro.tools.EdgeToEdgeHelper;
 import com.pacosotelo.coro.tools.Transiciones;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 import java.util.concurrent.atomic.AtomicInteger;
 
 public class MiembrosGrupoActivity extends AppCompatActivity {
@@ -103,6 +106,13 @@ public class MiembrosGrupoActivity extends AppCompatActivity {
         pbMiembros = findViewById(R.id.pbMiembros);
 
         rvMiembros.setLayoutManager(new LinearLayoutManager(this));
+        adaptador = new AdaptadorMiembros(
+                MiembrosGrupoActivity.this,
+                listaMiembros,
+                listaAdmins,
+                grupo.getAdmin_id()
+        );
+        rvMiembros.setAdapter(adaptador);
 
         cargarAdminsYMiembros();
     }
@@ -133,20 +143,20 @@ public class MiembrosGrupoActivity extends AppCompatActivity {
                     listaAdmins.add(grupo.getAdmin_id());
                 }
 
-                adaptador = new AdaptadorMiembros(
-                        MiembrosGrupoActivity.this,
-                        listaMiembros,
-                        listaAdmins,
-                        grupo.getAdmin_id()
-                );
-                rvMiembros.setAdapter(adaptador);
+                if (adaptador != null) {
+                    adaptador.notifyDataSetChanged();
+                }
 
-                cargarMiembrosEnTiempoReal();
+                if (miembrosListener == null) {
+                    cargarMiembrosEnTiempoReal();
+                }
             }
 
             @Override
             public void onCancelled(@NonNull DatabaseError error) {
-                cargarMiembrosEnTiempoReal();
+                if (miembrosListener == null) {
+                    cargarMiembrosEnTiempoReal();
+                }
             }
         };
 
@@ -154,6 +164,10 @@ public class MiembrosGrupoActivity extends AppCompatActivity {
     }
 
     private void cargarMiembrosEnTiempoReal() {
+        if (grupoMiembrosRef != null && miembrosListener != null) {
+            grupoMiembrosRef.removeEventListener(miembrosListener);
+        }
+
         grupoMiembrosRef = FirebaseDatabase.getInstance().getReference("grupos")
                 .child(grupo.getUuid())
                 .child("miembros");
@@ -186,6 +200,12 @@ public class MiembrosGrupoActivity extends AppCompatActivity {
                     }
                 }
 
+                if (uids.isEmpty()) {
+                    listaMiembros.clear();
+                    ordenarYMostrarMiembros();
+                    return;
+                }
+
                 DatabaseReference usuariosRef = FirebaseDatabase.getInstance().getReference("usuarios");
                 AtomicInteger pending = new AtomicInteger(uids.size());
                 listaMiembros.clear();
@@ -198,7 +218,7 @@ public class MiembrosGrupoActivity extends AppCompatActivity {
                                 synchronized (listaMiembros) {
                                     boolean yaExiste = false;
                                     for (Usuario existente : listaMiembros) {
-                                        if (existente.getUid().equals(u.getUid())) {
+                                        if (existente != null && Objects.equals(existente.getUid(), u.getUid())) {
                                             yaExiste = true;
                                             break;
                                         }
@@ -228,11 +248,19 @@ public class MiembrosGrupoActivity extends AppCompatActivity {
     }
 
     private void ordenarYMostrarMiembros() {
-        listaMiembros.sort((u1, u2) -> u1.getNombre().compareToIgnoreCase(u2.getNombre()));
+        if (isFinishing() || isDestroyed()) {
+            return;
+        }
+
+        listaMiembros.sort((u1, u2) -> {
+            String n1 = (u1 != null && u1.getNombre() != null) ? u1.getNombre() : "";
+            String n2 = (u2 != null && u2.getNombre() != null) ? u2.getNombre() : "";
+            return n1.compareToIgnoreCase(n2);
+        });
 
         Usuario adminUser = null;
         for (int i = 0; i < listaMiembros.size(); i++) {
-            if (listaMiembros.get(i).getUid().equals(grupo.getAdmin_id())) {
+            if (listaMiembros.get(i) != null && Objects.equals(listaMiembros.get(i).getUid(), grupo.getAdmin_id())) {
                 adminUser = listaMiembros.remove(i);
                 break;
             }
@@ -295,7 +323,11 @@ public class MiembrosGrupoActivity extends AppCompatActivity {
                         .child(miembro.getUid())
                         .removeValue();
 
-                FirebaseDatabase.getInstance().getReference("usuarios").child(miembro.getUid()).setValue(miembro)
+                Map<String, Object> updates = new HashMap<>();
+                updates.put("grupos", gruposDelUsuario);
+                updates.put("grupoActual", miembro.getGrupoActual());
+
+                FirebaseDatabase.getInstance().getReference("usuarios").child(miembro.getUid()).updateChildren(updates)
                         .addOnSuccessListener(aVoid -> {
                             Toast.makeText(this, miembro.getNombre() + " removido del grupo", Toast.LENGTH_SHORT).show();
                             if (currentUser != null && miembro.getUid().equals(currentUser.getUid())) {

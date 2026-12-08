@@ -11,8 +11,7 @@ import com.google.firebase.auth.AuthCredential;
 import com.google.firebase.auth.FirebaseUser;
 import com.pacosotelo.coro.modelos.Usuario;
 import com.pacosotelo.coro.repository.AuthRepository;
-
-import java.time.LocalDateTime;
+import com.pacosotelo.coro.tools.FechaHelper;
 
 public class AuthViewModel extends ViewModel {
     private AuthRepository authRepository;
@@ -138,11 +137,7 @@ public class AuthViewModel extends ViewModel {
         usuario.setEmail(firebaseUser.getEmail());
         usuario.setNumber_phone(customPhone != null ? customPhone : firebaseUser.getPhoneNumber());
 
-        LocalDateTime fechaActual = null;
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            fechaActual = LocalDateTime.now();
-        }
-        usuario.setFecha_creacion(fechaActual != null ? fechaActual.toString() : "");
+        usuario.setFecha_creacion(FechaHelper.ahoraIso());
 
         if (firebaseUser.getPhotoUrl() != null) {
             usuario.setFoto(firebaseUser.getPhotoUrl().toString());

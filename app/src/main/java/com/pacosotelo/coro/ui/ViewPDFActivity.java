@@ -6,28 +6,45 @@ import androidx.appcompat.app.ActionBar;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.appcompat.widget.Toolbar;
 import androidx.core.content.FileProvider;
+import androidx.recyclerview.widget.LinearLayoutManager;
+import androidx.recyclerview.widget.RecyclerView;
 
 import android.content.Intent;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.pdf.PdfRenderer;
 import android.net.Uri;
 import android.os.Bundle;
+import android.os.ParcelFileDescriptor;
+import android.util.Log;
 import android.view.Menu;
 import android.view.MenuItem;
 import android.view.View;
+import android.view.ViewGroup;
+import android.widget.ImageView;
 import android.widget.ProgressBar;
 import android.widget.Toast;
 
-import com.github.barteksc.pdfviewer.PDFView;
 import com.pacosotelo.coro.R;
 import com.pacosotelo.coro.tools.EdgeToEdgeHelper;
 import com.pacosotelo.coro.tools.Transiciones;
 
 import java.io.File;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 public class ViewPDFActivity extends AppCompatActivity {
 
-    private PDFView pdfView;
+    private static final String TAG = "ViewPDFActivity";
+
+    private RecyclerView rvPdfPages;
     private File file;
     private ProgressBar pbPdfCargando;
+    private final List<Bitmap> pageBitmaps = new ArrayList<>();
+    private final ExecutorService pdfExecutor = Executors.newSingleThreadExecutor();
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -52,35 +69,77 @@ public class ViewPDFActivity extends AppCompatActivity {
             actionBar.setDisplayHomeAsUpEnabled(true);
         }
 
-        pdfView = findViewById(R.id.pdfView);
+        rvPdfPages = findViewById(R.id.rvPdfPages);
         pbPdfCargando = findViewById(R.id.pbPdfCargando);
 
-        Bundle bundle = getIntent().getExtras();
+        rvPdfPages.setLayoutManager(new LinearLayoutManager(this));
+        PdfPagesAdapter adapter = new PdfPagesAdapter(pageBitmaps);
+        rvPdfPages.setAdapter(adapter);
 
-        if(bundle != null) {
-            String path = bundle.getString("path","");
+        Bundle bundle = getIntent().getExtras();
+        if (bundle != null) {
+            String path = bundle.getString("path", "");
             file = new File(path);
 
             if (file.exists()) {
                 if (actionBar != null) {
                     actionBar.setTitle(file.getName().replace(".pdf", ""));
                 }
-                
-                pbPdfCargando.setVisibility(View.VISIBLE);
-                pdfView.fromFile(file)
-                        .enableSwipe(true)
-                        .enableDoubletap(true)
-                        .onLoad(nbPages -> pbPdfCargando.setVisibility(View.GONE))
-                        .onError(t -> {
-                            pbPdfCargando.setVisibility(View.GONE);
-                            Toast.makeText(this, "Error al cargar el PDF", Toast.LENGTH_SHORT).show();
-                        })
-                        .load();
+                cargarPdfNativo(file, adapter);
             } else {
                 Toast.makeText(this, "No se encontró el archivo", Toast.LENGTH_SHORT).show();
                 regresar();
             }
         }
+    }
+
+    private void cargarPdfNativo(File pdfFile, PdfPagesAdapter adapter) {
+        pbPdfCargando.setVisibility(View.VISIBLE);
+        pdfExecutor.execute(() -> {
+            List<Bitmap> rendered = new ArrayList<>();
+            try (ParcelFileDescriptor pfd = ParcelFileDescriptor.open(pdfFile, ParcelFileDescriptor.MODE_READ_ONLY);
+                 PdfRenderer renderer = new PdfRenderer(pfd)) {
+                int pageCount = renderer.getPageCount();
+                for (int i = 0; i < pageCount; i++) {
+                    try (PdfRenderer.Page page = renderer.openPage(i)) {
+                        int targetWidth = Math.max(1, page.getWidth() * 2);
+                        int targetHeight = Math.max(1, page.getHeight() * 2);
+                        if (targetWidth > 1600) {
+                            float ratio = 1600f / targetWidth;
+                            targetWidth = 1600;
+                            targetHeight = Math.max(1, Math.round(targetHeight * ratio));
+                        }
+                        Bitmap bitmap = Bitmap.createBitmap(targetWidth, targetHeight, Bitmap.Config.RGB_565);
+                        Canvas canvas = new Canvas(bitmap);
+                        canvas.drawColor(Color.WHITE);
+                        page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY);
+                        rendered.add(bitmap);
+                    }
+                }
+            } catch (Exception e) {
+                Log.e(TAG, "Error renderizando PDF", e);
+                runOnUiThread(() -> {
+                    if (!isFinishing() && !isDestroyed()) {
+                        pbPdfCargando.setVisibility(View.GONE);
+                        Toast.makeText(this, "Error al cargar el PDF", Toast.LENGTH_SHORT).show();
+                    }
+                });
+                return;
+            }
+
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed()) {
+                    for (Bitmap b : rendered) {
+                        if (!b.isRecycled()) b.recycle();
+                    }
+                    return;
+                }
+                pbPdfCargando.setVisibility(View.GONE);
+                pageBitmaps.clear();
+                pageBitmaps.addAll(rendered);
+                adapter.notifyDataSetChanged();
+            });
+        });
     }
 
     @Override
@@ -118,16 +177,72 @@ public class ViewPDFActivity extends AppCompatActivity {
             shareIntent.putExtra(Intent.EXTRA_STREAM, pdfUri);
             shareIntent.putExtra(Intent.EXTRA_SUBJECT, "Compartir Canto: " + file.getName().replace(".pdf", ""));
             shareIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-            
+
             startActivity(Intent.createChooser(shareIntent, "Compartir PDF vía..."));
         } catch (Exception e) {
             Toast.makeText(this, "No se pudo compartir el archivo.", Toast.LENGTH_SHORT).show();
-            e.printStackTrace();
+            Log.e(TAG, "Error compartiendo PDF", e);
         }
     }
 
     private void regresar() {
         finish();
         Transiciones.right(this);
+    }
+
+    @Override
+    protected void onDestroy() {
+        super.onDestroy();
+        pdfExecutor.shutdownNow();
+        for (Bitmap bitmap : pageBitmaps) {
+            if (bitmap != null && !bitmap.isRecycled()) {
+                bitmap.recycle();
+            }
+        }
+        pageBitmaps.clear();
+    }
+
+    private static class PdfPagesAdapter extends RecyclerView.Adapter<PdfPagesAdapter.PageViewHolder> {
+        private final List<Bitmap> pages;
+
+        PdfPagesAdapter(List<Bitmap> pages) {
+            this.pages = pages;
+        }
+
+        @NonNull
+        @Override
+        public PageViewHolder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
+            ImageView imageView = new ImageView(parent.getContext());
+            RecyclerView.LayoutParams params = new RecyclerView.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+            );
+            int marginBottom = (int) (10 * parent.getResources().getDisplayMetrics().density);
+            params.setMargins(0, 0, 0, marginBottom);
+            imageView.setLayoutParams(params);
+            imageView.setAdjustViewBounds(true);
+            imageView.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            imageView.setBackgroundColor(Color.WHITE);
+            return new PageViewHolder(imageView);
+        }
+
+        @Override
+        public void onBindViewHolder(@NonNull PageViewHolder holder, int position) {
+            holder.imageView.setImageBitmap(pages.get(position));
+        }
+
+        @Override
+        public int getItemCount() {
+            return pages.size();
+        }
+
+        static class PageViewHolder extends RecyclerView.ViewHolder {
+            final ImageView imageView;
+
+            PageViewHolder(@NonNull ImageView imageView) {
+                super(imageView);
+                this.imageView = imageView;
+            }
+        }
     }
 }

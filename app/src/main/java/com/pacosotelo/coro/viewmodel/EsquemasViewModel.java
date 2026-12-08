@@ -17,6 +17,7 @@ import com.pacosotelo.coro.repository.EsquemasRepository;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.List;
 
 public class EsquemasViewModel extends ViewModel {
@@ -61,12 +62,17 @@ public class EsquemasViewModel extends ViewModel {
     }
 
     public void refreshEsquemasByGrupo(String grupoId) {
+        stopListeningEsquemas();
         startListeningEsquemasByGrupo(grupoId);
     }
 
     public void startListeningEsquemasByGrupo(String grupoId) {
         if (grupoId == null || grupoId.trim().isEmpty()) {
             isLoading.setValue(false);
+            return;
+        }
+
+        if (grupoId.equals(lastGrupoId) && activeEsquemasListener != null) {
             return;
         }
 
@@ -148,10 +154,15 @@ public class EsquemasViewModel extends ViewModel {
     }
 
     private void sortEsquemas(List<Esquema> lista) {
+        Comparator<Esquema> cmp = (o1, o2) -> {
+            String n1 = (o1 != null && o1.getNombre() != null) ? o1.getNombre() : "";
+            String n2 = (o2 != null && o2.getNombre() != null) ? o2.getNombre() : "";
+            return n1.compareToIgnoreCase(n2);
+        };
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-            lista.sort((o1, o2) -> o1.getNombre().compareToIgnoreCase(o2.getNombre()));
+            lista.sort(cmp);
         } else {
-            Collections.sort(lista, (o1, o2) -> o1.getNombre().compareToIgnoreCase(o2.getNombre()));
+            Collections.sort(lista, cmp);
         }
     }
 

@@ -25,8 +25,12 @@ import com.pacosotelo.coro.ui.ViewPDFActivity;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.util.ArrayList;
+import java.util.regex.Pattern;
 
 public class TemplatePDF {
+    private static final Pattern PATTERN_DIRECTIVE = Pattern.compile("(?i).*(INTRO|CORO|ESTROFA|PUENTE|FINAL).*");
+    private static final Font fDirective = new Font(Font.FontFamily.TIMES_ROMAN, 12, Font.BOLDITALIC, BaseColor.BLUE);
+
     private File folder;
     private Context contexto;
     private File pdfFile;
@@ -42,15 +46,17 @@ public class TemplatePDF {
         this.contexto = contexto;
     }
 
-    public void openDocument(String nombre) {
+    public boolean openDocument(String nombre) {
         createFile(nombre);
 
         try {
             document = new Document(PageSize.A4);
             pdfWriter = PdfWriter.getInstance(document, new FileOutputStream(pdfFile));
             document.open();
+            return true;
         } catch(Exception e) {
             Log.e("openDocument", e.toString());
+            return false;
         }
     }
 
@@ -59,25 +65,34 @@ public class TemplatePDF {
         // Esto no requiere WRITE_EXTERNAL_STORAGE y evita problemas de permisos
         folder = new File(contexto.getExternalFilesDir(null), "Cantos");
 
-        if(!folder.exists()) folder.mkdir();
+        if (!folder.exists()) {
+            folder.mkdirs();
+        }
 
-        pdfFile = new File(folder, nombre + ".pdf");
+        String safeName = (nombre != null && !nombre.trim().isEmpty())
+                ? nombre.trim().replaceAll("[\\\\/:*?\"<>|]", "_")
+                : "Canto";
+        pdfFile = new File(folder, safeName + ".pdf");
     }
 
     public void closeDocument() {
-        document.close();
+        if (document != null && document.isOpen()) {
+            document.close();
+        }
     }
 
     public void addMetaData(String title, String subject, String author) {
-        document.addTitle(title);
-        document.addSubject(subject);
-        document.addAuthor(author);
+        if (document == null || !document.isOpen()) return;
+        document.addTitle(title != null ? title : "");
+        document.addSubject(subject != null ? subject : "");
+        document.addAuthor(author != null ? author : "");
     }
 
     public void addTitle(String title) {
+        if (document == null || !document.isOpen()) return;
         try {
             paragraph = new Paragraph();
-            addChildP(new Paragraph(title, fTitle));
+            addChildP(new Paragraph(title != null ? title : "", fTitle));
             paragraph.setSpacingAfter(20);
             document.add(paragraph);
         } catch (DocumentException e) {
@@ -86,11 +101,12 @@ public class TemplatePDF {
     }
 
     public void addTitles(String title, String subTitle, String date) {
+        if (document == null || !document.isOpen()) return;
         try {
             paragraph = new Paragraph();
-            addChildP(new Paragraph(title, fTitle));
-            addChildP(new Paragraph(subTitle, fSubtitle));
-            addChildP(new Paragraph("Generado: " + date, fHighText));
+            addChildP(new Paragraph(title != null ? title : "", fTitle));
+            addChildP(new Paragraph(subTitle != null ? subTitle : "", fSubtitle));
+            addChildP(new Paragraph("Generado: " + (date != null ? date : ""), fHighText));
             paragraph.setSpacingAfter(30);
             document.add(paragraph);
         } catch (DocumentException e) {
@@ -104,6 +120,7 @@ public class TemplatePDF {
     }
 
     public void addParagraph(String text) {
+        if (document == null || !document.isOpen() || text == null) return;
         try {
             paragraph = new Paragraph();
             paragraph.setSpacingAfter(5);
@@ -118,8 +135,8 @@ public class TemplatePDF {
                 for (String word : words) {
                     if (word.startsWith("'") && word.endsWith("'")) {
                         lineP.add(new Phrase(word, fHighText));
-                    } else if (word.matches("(?i).*(INTRO|CORO|ESTROFA|PUENTE|FINAL).*")) {
-                        lineP.add(new Phrase(word, new Font(Font.FontFamily.TIMES_ROMAN, 12, Font.BOLDITALIC, BaseColor.BLUE)));
+                    } else if (PATTERN_DIRECTIVE.matcher(word).matches()) {
+                        lineP.add(new Phrase(word, fDirective));
                     } else {
                         lineP.add(new Phrase(word, fText));
                     }

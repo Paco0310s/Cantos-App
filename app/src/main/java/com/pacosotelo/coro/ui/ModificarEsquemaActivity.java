@@ -41,12 +41,12 @@ import com.pacosotelo.coro.modelos.Canto;
 import com.pacosotelo.coro.modelos.Esquema;
 import com.pacosotelo.coro.tools.Constantes;
 import com.pacosotelo.coro.tools.EdgeToEdgeHelper;
+import com.pacosotelo.coro.tools.FechaHelper;
 import com.pacosotelo.coro.tools.Transiciones;
 import androidx.lifecycle.ViewModelProvider;
 import com.pacosotelo.coro.viewmodel.CantosViewModel;
 import com.pacosotelo.coro.viewmodel.EsquemasViewModel;
 
-import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -414,11 +414,6 @@ public class ModificarEsquemaActivity extends AppCompatActivity {
 
         Esquema esquemaMod = new Esquema();
 
-        LocalDateTime fechaActual = null;
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            fechaActual = LocalDateTime.now();
-        }
-
         esquemaMod.setApp("");
         esquemaMod.setId(esquema.getId());
         esquemaMod.setNombre(etNombreEsquema.getText().toString().trim());
@@ -429,7 +424,7 @@ public class ModificarEsquemaActivity extends AppCompatActivity {
         }
         esquemaMod.setCantosIds(cantosIds);
 
-        esquemaMod.setFecha_modificacion(fechaActual != null ? fechaActual.toString() : "");
+        esquemaMod.setFecha_modificacion(FechaHelper.ahoraIso());
         esquemaMod.setGrupo_id(Constantes.GRUPO_SELECCIONADO);
 
         esquemasViewModel.saveEsquema(esquemaMod);

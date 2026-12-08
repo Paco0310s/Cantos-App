@@ -35,11 +35,11 @@ import com.pacosotelo.coro.modelos.Canto;
 import com.pacosotelo.coro.modelos.Esquema;
 import com.pacosotelo.coro.tools.Constantes;
 import com.pacosotelo.coro.tools.EdgeToEdgeHelper;
+import com.pacosotelo.coro.tools.FechaHelper;
 import com.pacosotelo.coro.tools.Transiciones;
 import androidx.lifecycle.ViewModelProvider;
 import com.pacosotelo.coro.viewmodel.EsquemasViewModel;
 
-import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -313,11 +313,6 @@ public class NuevoEsquemaActivity extends AppCompatActivity {
 
         Esquema esquema = new Esquema();
 
-        LocalDateTime fechaActual = null;
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            fechaActual = LocalDateTime.now();
-        }
-
         esquema.setGrupo_id(Constantes.GRUPO_SELECCIONADO);
         esquema.setApp("");
         esquema.setId(UUID.randomUUID().toString());
@@ -329,7 +324,7 @@ public class NuevoEsquemaActivity extends AppCompatActivity {
         }
         esquema.setCantosIds(cantosIds);
 
-        esquema.setFecha_creacion(fechaActual != null ? fechaActual.toString() : "");
+        esquema.setFecha_creacion(FechaHelper.ahoraIso());
 
         esquemasViewModel.saveEsquema(esquema);
     }

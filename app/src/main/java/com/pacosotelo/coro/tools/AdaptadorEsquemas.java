@@ -25,7 +25,6 @@ import com.pacosotelo.coro.ui.NuevoEsquemaActivity;
 import com.pacosotelo.coro.viewmodel.CantosViewModel;
 
 import java.util.ArrayList;
-import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -36,6 +35,7 @@ public class AdaptadorEsquemas extends RecyclerView.Adapter<AdaptadorEsquemas.Vi
     private final Context contexto;
     private List<Esquema> listaEsquemas;
     private Map<String, Canto> mapaCantosGlobales; // Búsqueda O(1)
+    private final RecyclerView.RecycledViewPool viewPool = new RecyclerView.RecycledViewPool();
 
     public AdaptadorEsquemas(List<Esquema> listaEsquemas, Context contexto, CantosViewModel cantosViewModel) {
         this.mInflater = LayoutInflater.from(contexto);
@@ -139,6 +139,7 @@ public class AdaptadorEsquemas extends RecyclerView.Adapter<AdaptadorEsquemas.Vi
             nombreEsquema = itemView.findViewById(R.id.tvNombreEsquema);
             listaCantosEsquema = itemView.findViewById(R.id.lvCantosEsquema);
             listaCantosEsquema.setLayoutManager(new LinearLayoutManager(contexto));
+            listaCantosEsquema.setRecycledViewPool(viewPool);
             cvEsquema = itemView.findViewById(R.id.cvEsquema);
             rlEsquema = itemView.findViewById(R.id.itemEsquema);
 
@@ -178,7 +179,8 @@ public class AdaptadorEsquemas extends RecyclerView.Adapter<AdaptadorEsquemas.Vi
         }
 
         private void bindData(final Esquema esquema) {
-            nombreEsquema.setText(esquema.getNombre());
+            if (esquema == null) return;
+            nombreEsquema.setText(esquema.getNombre() != null ? esquema.getNombre() : "");
 
             List<Canto> cantos = new ArrayList<>();
             if (esquema.getCantosIds() != null && mapaCantosGlobales != null) {

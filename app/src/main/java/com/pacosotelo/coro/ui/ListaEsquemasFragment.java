@@ -62,9 +62,11 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 public class ListaEsquemasFragment extends Fragment {
+    private static final Pattern DIACRITICS_PATTERN = Pattern.compile("[\\p{InCombiningDiacriticalMarks}]");
     private List<Esquema> listaEsquemas = new ArrayList<>();
     private List<Esquema> listaRespaldo = new ArrayList<>();
     private RecyclerView rvEsquemas;
@@ -201,6 +203,28 @@ public class ListaEsquemasFragment extends Fragment {
         rvEsquemas.setLayoutManager(new LinearLayoutManager(getActivity()));
         rvEsquemas.setAdapter(adapter);
 
+        gruposViewModel.getUsuarioLiveData().observe(getViewLifecycleOwner(), u -> {
+            if (u != null) {
+                Constantes.usuario = u;
+                if (u.getGrupos() == null || u.getGrupos().isEmpty() || u.getGrupoActual() == null || u.getGrupoActual().isEmpty()) {
+                    noGroupContainerEsquemas.setVisibility(View.VISIBLE);
+                    rvEsquemas.setVisibility(View.GONE);
+                    fabNuevo.setVisibility(View.INVISIBLE);
+                    if (shimmerEsquemas != null) {
+                        shimmerEsquemas.stopShimmer();
+                        shimmerEsquemas.setVisibility(View.GONE);
+                    }
+                    Constantes.GRUPO_SELECCIONADO = null;
+                } else {
+                    noGroupContainerEsquemas.setVisibility(View.GONE);
+                    rvEsquemas.setVisibility(View.VISIBLE);
+                    fabNuevo.setVisibility(View.VISIBLE);
+                    Constantes.GRUPO_SELECCIONADO = u.getGrupoActual();
+                    cargarEsquemas();
+                }
+            }
+        });
+
         return root;
     }
 
@@ -242,27 +266,6 @@ public class ListaEsquemasFragment extends Fragment {
         }
 
         gruposViewModel.startListeningUsuario(currentUser.getUid());
-        gruposViewModel.getUsuarioLiveData().observe(getViewLifecycleOwner(), u -> {
-            if (u != null) {
-                Constantes.usuario = u;
-                if (u.getGrupos() == null || u.getGrupos().isEmpty() || u.getGrupoActual() == null || u.getGrupoActual().isEmpty()) {
-                    noGroupContainerEsquemas.setVisibility(View.VISIBLE);
-                    rvEsquemas.setVisibility(View.GONE);
-                    fabNuevo.setVisibility(View.INVISIBLE);
-                    if (shimmerEsquemas != null) {
-                        shimmerEsquemas.stopShimmer();
-                        shimmerEsquemas.setVisibility(View.GONE);
-                    }
-                    Constantes.GRUPO_SELECCIONADO = null;
-                } else {
-                    noGroupContainerEsquemas.setVisibility(View.GONE);
-                    rvEsquemas.setVisibility(View.VISIBLE);
-                    fabNuevo.setVisibility(View.VISIBLE);
-                    Constantes.GRUPO_SELECCIONADO = u.getGrupoActual();
-                    cargarEsquemas();
-                }
-            }
-        });
     }
 
     private void cargarEsquemas() {
@@ -300,9 +303,9 @@ public class ListaEsquemasFragment extends Fragment {
     }
 
     public static String quitaDiacriticos(String s) {
-        s = Normalizer.normalize(s, Normalizer.Form.NFD);
-        s = s.replaceAll("[\\p{InCombiningDiacriticalMarks}]", "");
-        return s;
+        if (s == null) return "";
+        String normalized = Normalizer.normalize(s, Normalizer.Form.NFD);
+        return DIACRITICS_PATTERN.matcher(normalized).replaceAll("");
     }
 
     SearchView.OnQueryTextListener oyente = new SearchView.OnQueryTextListener() {
@@ -313,22 +316,16 @@ public class ListaEsquemasFragment extends Fragment {
 
         @Override
         public boolean onQueryTextChange(String s) {
-            int longitud = s.length();
+            final String q = quitaDiacriticos(s != null ? s.trim().toLowerCase() : "");
             List<Esquema> listaFiltrada = new ArrayList<>();
 
-            if (longitud == 0) {
+            if (q.isEmpty()) {
                 listaFiltrada.addAll(listaRespaldo);
             } else {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                    List<Esquema> collecion = listaRespaldo.stream().filter
-                            (i -> quitaDiacriticos(i.getNombre()).toLowerCase().contains(quitaDiacriticos(s.toLowerCase()))).
-                            collect(Collectors.toList());
-                    listaFiltrada.addAll(collecion);
-                } else {
-                    for (Esquema z : listaRespaldo) {
-                        if (quitaDiacriticos(z.getNombre()).toLowerCase().contains(quitaDiacriticos(s.toLowerCase()))) {
-                            listaFiltrada.add(z);
-                        }
+                for (Esquema z : listaRespaldo) {
+                    if (z != null && z.getNombre() != null
+                            && quitaDiacriticos(z.getNombre().toLowerCase()).contains(q)) {
+                        listaFiltrada.add(z);
                     }
                 }
             }

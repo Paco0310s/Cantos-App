@@ -64,9 +64,15 @@ import com.pacosotelo.coro.modelos.Canto;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicInteger;
 
 public class CantoActivity extends AppCompatActivity {
+    private static final Pattern PATTERN_CHORD = Pattern.compile("'([^']+)'");
+    private static final Pattern PATTERN_DIRECTIVE = Pattern.compile("\\b(INTRO|CORO|ESTROFA|PUENTE|OUTRO|FINAL|SOLO|INTERLUDIO|VIOLIN|VIOLÍN|GUITARRA|MANDOLINA|FLAUTA|PIANO|TROMPETA|TONO|TONOS|BIS|\\d+\\s*VECES|\\d+X)\\b|[\\[\\(][^\\]\\)]+[\\]\\)]");
+
+    private final ExecutorService pdfExecutor = Executors.newSingleThreadExecutor();
     private EditText eLetra;
     private TextView tvCantoNombre, tvCantoAutor, tvCantoTono, tvCantoMomentos, tvCantoTiempos;
     private ScrollView scrollCanto;
@@ -446,6 +452,7 @@ public class CantoActivity extends AppCompatActivity {
         }
         final String cantoId = canto.getId();
         FavoritosManager.isFavorite(this, cantoId, isFav -> {
+            if (isFinishing() || isDestroyed()) return;
             if (canto != null && cantoId.equals(canto.getId())) {
                 esFavorito = isFav;
                 actualizarIconoFavorito();
@@ -456,6 +463,7 @@ public class CantoActivity extends AppCompatActivity {
     private void toggleFavorito() {
         if (canto == null) return;
         FavoritosManager.toggleFavorite(this, canto, newState -> {
+            if (isFinishing() || isDestroyed()) return;
             esFavorito = newState;
             actualizarIconoFavorito();
             Toast.makeText(
@@ -540,12 +548,11 @@ public class CantoActivity extends AppCompatActivity {
             return;
         }
 
-        Pattern pattern = Pattern.compile("'([^']+)'");
         String letraSinComillas = letra.replace("'", "");
         SpannableString spannable = new SpannableString(letraSinComillas);
 
         int chordColor = ContextCompat.getColor(this, R.color.chord_highlight_color);
-        Matcher m = pattern.matcher(letra);
+        Matcher m = PATTERN_CHORD.matcher(letra);
         int offset = 0;
 
         while (m.find()) {
@@ -564,8 +571,7 @@ public class CantoActivity extends AppCompatActivity {
 
         // Resaltar señas y anotaciones musicales sólo si están en MAYÚSCULAS (INTRO, CORO, VIOLIN, GUITARRA, MANDOLINA, TONO, 2 VECES, etc.)
         int directiveColor = ContextCompat.getColor(this, R.color.directive_highlight_color);
-        Pattern patternDirective = Pattern.compile("\\b(INTRO|CORO|ESTROFA|PUENTE|OUTRO|FINAL|SOLO|INTERLUDIO|VIOLIN|VIOLÍN|GUITARRA|MANDOLINA|FLAUTA|PIANO|TROMPETA|TONO|TONOS|BIS|\\d+\\s*VECES|\\d+X)\\b|[\\[\\(][^\\]\\)]+[\\]\\)]");
-        Matcher mDirective = patternDirective.matcher(letraSinComillas);
+        Matcher mDirective = PATTERN_DIRECTIVE.matcher(letraSinComillas);
 
         while (mDirective.find()) {
             int start = mDirective.start();
@@ -598,18 +604,41 @@ public class CantoActivity extends AppCompatActivity {
     }
 
     private void crearPDF() {
-        try {
-            TemplatePDF templatePDF = new TemplatePDF(this);
-            templatePDF.openDocument(canto.getNombre());
-            templatePDF.addMetaData(canto.getNombre(), "Canto", "Coro");
-            templatePDF.addTitles(canto.getNombre(), canto.getAutor() != null ? canto.getAutor() : "", "");
-            templatePDF.addParagraph(eLetra.getText().toString());
-            templatePDF.closeDocument();
-            templatePDF.viewPDF();
-            Toast.makeText(CantoActivity.this, getString(R.string.msg_pdf_creado), Toast.LENGTH_SHORT).show();
-        } catch (Exception e) {
-            Toast.makeText(CantoActivity.this, getString(R.string.msg_error_crear_pdf, e.getMessage()), Toast.LENGTH_SHORT).show();
-        }
+        if (canto == null) return;
+        final String nombre = canto.getNombre() != null ? canto.getNombre() : "Canto";
+        final String autor = canto.getAutor() != null ? canto.getAutor() : "";
+        final String texto = (eLetra != null && eLetra.getText() != null) ? eLetra.getText().toString() : "";
+
+        pdfExecutor.execute(() -> {
+            try {
+                TemplatePDF templatePDF = new TemplatePDF(CantoActivity.this);
+                boolean opened = templatePDF.openDocument(nombre);
+                if (!opened) {
+                    runOnUiThread(() -> {
+                        if (!isFinishing() && !isDestroyed()) {
+                            Toast.makeText(CantoActivity.this, getString(R.string.msg_error_crear_pdf, "No se pudo abrir el archivo"), Toast.LENGTH_SHORT).show();
+                        }
+                    });
+                    return;
+                }
+                templatePDF.addMetaData(nombre, "Canto", "Coro");
+                templatePDF.addTitles(nombre, autor, "");
+                templatePDF.addParagraph(texto);
+                templatePDF.closeDocument();
+                runOnUiThread(() -> {
+                    if (!isFinishing() && !isDestroyed()) {
+                        templatePDF.viewPDF();
+                        Toast.makeText(CantoActivity.this, getString(R.string.msg_pdf_creado), Toast.LENGTH_SHORT).show();
+                    }
+                });
+            } catch (Exception e) {
+                runOnUiThread(() -> {
+                    if (!isFinishing() && !isDestroyed()) {
+                        Toast.makeText(CantoActivity.this, getString(R.string.msg_error_crear_pdf, e.getMessage()), Toast.LENGTH_SHORT).show();
+                    }
+                });
+            }
+        });
     }
 
     // ...existing onRequestPermissionsResult defined earlier handles permission results
@@ -622,7 +651,7 @@ public class CantoActivity extends AppCompatActivity {
             return;
         }
 
-        if (!canto.getGrupo_id().equals(Constantes.GRUPO_SELECCIONADO)) {
+        if (canto == null || canto.getGrupo_id() == null || !canto.getGrupo_id().equals(Constantes.GRUPO_SELECCIONADO)) {
             Toast.makeText(CantoActivity.this, getString(R.string.msg_no_modificar_canto),
                     Toast.LENGTH_SHORT).show();
             return;
@@ -660,6 +689,7 @@ public class CantoActivity extends AppCompatActivity {
                 .child(grupoId)
                 .get()
                 .addOnSuccessListener(snapshot -> {
+                    if (isFinishing() || isDestroyed()) return;
                     if (snapshot.exists()) {
                         String adminId = snapshot.child("admin_id").getValue(String.class);
                         boolean esCoAdmin = snapshot.child("admins").hasChild(usuario.getUid());
@@ -673,7 +703,11 @@ public class CantoActivity extends AppCompatActivity {
                         Toast.makeText(CantoActivity.this, getString(R.string.msg_no_permisos), Toast.LENGTH_SHORT).show();
                     }
                 })
-                .addOnFailureListener(e -> Toast.makeText(CantoActivity.this, "Error de red al verificar permisos", Toast.LENGTH_SHORT).show());
+                .addOnFailureListener(e -> {
+                    if (!isFinishing() && !isDestroyed()) {
+                        Toast.makeText(CantoActivity.this, "Error de red al verificar permisos", Toast.LENGTH_SHORT).show();
+                    }
+                });
     }
 
     private void mostrarConfirmacionEliminarCanto() {
@@ -722,6 +756,7 @@ public class CantoActivity extends AppCompatActivity {
     }
 
     private void quitarTonos() {
+        if (letra == null) return;
         String[] palabras = letra.split("'");
         StringBuilder nuevaLetra = new StringBuilder();
 
@@ -805,8 +840,7 @@ public class CantoActivity extends AppCompatActivity {
 
     private String obtenerPrimerAcorde(String letra) {
         if (letra == null || letra.isEmpty()) return null;
-        Pattern pattern = Pattern.compile("'([^']+)'");
-        Matcher matcher = pattern.matcher(letra);
+        Matcher matcher = PATTERN_CHORD.matcher(letra);
         if (matcher.find()) {
             String acorde = matcher.group(1);
             if (acorde != null) {
@@ -863,6 +897,7 @@ public class CantoActivity extends AppCompatActivity {
     }
 
     private void subirTonoLogico() {
+        if (letra == null) return;
         String[] palabras = letra.split("'");
         StringBuilder nuevaLetra = new StringBuilder();
 
@@ -874,6 +909,12 @@ public class CantoActivity extends AppCompatActivity {
             }
         }
         letra = nuevaLetra.toString();
+    }
+
+    @Override
+    protected void onDestroy() {
+        super.onDestroy();
+        pdfExecutor.shutdownNow();
     }
 
     /**

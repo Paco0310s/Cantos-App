@@ -16,6 +16,9 @@ import com.google.firebase.database.FirebaseDatabase;
 import com.google.firebase.database.ValueEventListener;
 import com.pacosotelo.coro.modelos.Usuario;
 
+import java.util.HashMap;
+import java.util.Map;
+
 public class AuthRepository {
     private FirebaseAuth auth;
     private FirebaseDatabase database;
@@ -52,7 +55,16 @@ public class AuthRepository {
     }
 
     public Task<Void> saveUserInDatabase(Usuario usuario) {
-        return usersRef.child(usuario.getUid()).setValue(usuario);
+        Map<String, Object> updates = new HashMap<>();
+        updates.put("uid", usuario.getUid());
+        updates.put("nombre", usuario.getNombre());
+        updates.put("email", usuario.getEmail());
+        updates.put("foto", usuario.getFoto());
+        updates.put("number_phone", usuario.getNumber_phone());
+        updates.put("fecha_creacion", usuario.getFecha_creacion());
+        updates.put("grupos", usuario.getGrupos());
+        updates.put("grupoActual", usuario.getGrupoActual());
+        return usersRef.child(usuario.getUid()).updateChildren(updates);
     }
 
     public Task<DataSnapshot> getUserFromDatabase(String uid) {

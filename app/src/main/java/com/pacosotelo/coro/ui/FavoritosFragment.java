@@ -24,8 +24,10 @@ import com.pacosotelo.coro.tools.MenuHelper;
 import java.text.Normalizer;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.regex.Pattern;
 
 public class FavoritosFragment extends Fragment {
+    private static final Pattern DIACRITICS_PATTERN = Pattern.compile("[\\p{InCombiningDiacriticalMarks}]");
 
     private final List<Canto> listaFavoritos = new ArrayList<>();
     private final List<Canto> listaFiltrada = new ArrayList<>();
@@ -90,9 +92,8 @@ public class FavoritosFragment extends Fragment {
             }
         }
 
-        if (getActivity() != null) {
-            adapter = new AdaptadorCantos(listaFiltrada, getActivity());
-            rvFavoritos.setAdapter(adapter);
+        if (adapter != null) {
+            adapter.actualizarLista(new ArrayList<>(listaFiltrada));
         }
 
         if (containerSinFavoritos != null) {
@@ -144,7 +145,8 @@ public class FavoritosFragment extends Fragment {
     }
 
     private static String quitaDiacriticos(String s) {
-        s = Normalizer.normalize(s, Normalizer.Form.NFD);
-        return s.replaceAll("[\\p{InCombiningDiacriticalMarks}]", "");
+        if (s == null) return "";
+        String normalized = Normalizer.normalize(s, Normalizer.Form.NFD);
+        return DIACRITICS_PATTERN.matcher(normalized).replaceAll("");
     }
 }

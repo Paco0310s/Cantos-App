@@ -43,11 +43,13 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
+import java.util.regex.Pattern;
 
 public class ListaTodosCantosFragment extends Fragment {
     private static final int FILTER_NONE = 0;
     private static final int FILTER_MOMENTO = 1;
     private static final int FILTER_TIEMPO = 2;
+    private static final Pattern DIACRITICS_PATTERN = Pattern.compile("[\\p{InCombiningDiacriticalMarks}]");
 
     private final List<Canto> listaCantos = new ArrayList<>();
     // Caché en memoria (no persistente) para permitir búsqueda y filtros sin reconsultar siempre
@@ -422,9 +424,9 @@ public class ListaTodosCantosFragment extends Fragment {
     }
 
     public static String quitaDiacriticos(String s) {
-        s = Normalizer.normalize(s, Normalizer.Form.NFD);
-        s = s.replaceAll("[\\p{InCombiningDiacriticalMarks}]", "");
-        return s;
+        if (s == null) return "";
+        String normalized = Normalizer.normalize(s, Normalizer.Form.NFD);
+        return DIACRITICS_PATTERN.matcher(normalized).replaceAll("");
     }
 
     SearchView.OnQueryTextListener oyente = new SearchView.OnQueryTextListener() {
