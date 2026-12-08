@@ -52,7 +52,9 @@ import com.google.firebase.database.DatabaseReference;
 import com.google.firebase.database.FirebaseDatabase;
 import com.google.firebase.database.ValueEventListener;
 import androidx.lifecycle.ViewModelProvider;
+import com.pacosotelo.coro.tools.MenuHelper;
 import com.pacosotelo.coro.viewmodel.CantosViewModel;
+import com.pacosotelo.coro.viewmodel.GruposViewModel;
 import com.pacosotelo.coro.R;
 import com.pacosotelo.coro.modelos.Esquema;
 import com.pacosotelo.coro.tools.Constantes;
@@ -90,6 +92,8 @@ public class CantoActivity extends AppCompatActivity {
     private final float MAX_TEXT_SIZE = 72f;
     private boolean isScaling = false;
     private CantosViewModel cantosViewModel;
+    private GruposViewModel gruposViewModel;
+    private boolean accionPendienteCopiarCanto = false;
     private Canto canto;
     private Esquema esquema;
     private boolean tonosQuitados = false;
@@ -166,6 +170,34 @@ public class CantoActivity extends AppCompatActivity {
         cantosViewModel.getErrorMessage().observe(this, error -> {
             if (error != null && !error.isEmpty()) {
                 Toast.makeText(this, error, Toast.LENGTH_SHORT).show();
+            }
+        });
+
+        gruposViewModel = new ViewModelProvider(this).get(GruposViewModel.class);
+        gruposViewModel.getGroupCreatedMessage().observe(this, mensaje -> {
+            if (mensaje != null && !mensaje.isEmpty()) {
+                Toast.makeText(this, mensaje, Toast.LENGTH_LONG).show();
+                gruposViewModel.clearGroupCreatedMessage();
+            }
+        });
+
+        gruposViewModel.getErrorMessage().observe(this, error -> {
+            if (error != null && !error.isEmpty()) {
+                accionPendienteCopiarCanto = false;
+                Toast.makeText(this, error, Toast.LENGTH_SHORT).show();
+                gruposViewModel.clearErrorMessage();
+            }
+        });
+
+        gruposViewModel.getGroupOperationSuccess().observe(this, success -> {
+            if (Boolean.TRUE.equals(success)) {
+                gruposViewModel.clearGroupOperationSuccess();
+                if (accionPendienteCopiarCanto
+                        && Constantes.GRUPO_SELECCIONADO != null
+                        && !Constantes.GRUPO_SELECCIONADO.trim().isEmpty()) {
+                    accionPendienteCopiarCanto = false;
+                    abrirEditorCopiaCanto();
+                }
             }
         });
 
@@ -403,6 +435,8 @@ public class CantoActivity extends AppCompatActivity {
             } else {
                 modificarCanto();
             }
+        } else if (itemId == R.id.copiarAMiRepertorio) {
+            copiarCantoAMiRepertorio();
         } else if (itemId == R.id.eliminar) {
             if(bandera) {
                 Toast.makeText(this, getString(R.string.msg_no_eliminar), Toast.LENGTH_SHORT).show();
@@ -651,9 +685,17 @@ public class CantoActivity extends AppCompatActivity {
             return;
         }
 
-        if (canto == null || canto.getGrupo_id() == null || !canto.getGrupo_id().equals(Constantes.GRUPO_SELECCIONADO)) {
-            Toast.makeText(CantoActivity.this, getString(R.string.msg_no_modificar_canto),
-                    Toast.LENGTH_SHORT).show();
+        if (canto == null) {
+            return;
+        }
+
+        if (canto.getGrupo_id() == null || !canto.getGrupo_id().equals(Constantes.GRUPO_SELECCIONADO)) {
+            new MaterialAlertDialogBuilder(this, R.style.CustomMaterialDialog)
+                    .setTitle("Canto de otro grupo")
+                    .setMessage("Este canto pertenece a otro grupo y no puede editarse directamente.\n\n¿Quieres copiarlo a tu repertorio para adaptarlo a tu gusto (letra, tonos, momentos, tiempos)?")
+                    .setPositiveButton(R.string.copiar_a_mi_repertorio, (dialog, which) -> copiarCantoAMiRepertorio())
+                    .setNegativeButton(R.string.cancelar, null)
+                    .show();
             return;
         }
 
@@ -669,6 +711,57 @@ public class CantoActivity extends AppCompatActivity {
 //            Toast.makeText(CantoActivity.this, "Solo el creador o modificador puede editar este canto",
 //                    Toast.LENGTH_SHORT).show();
 //        }
+    }
+
+    private void copiarCantoAMiRepertorio() {
+        FirebaseUser usuario = FirebaseAuth.getInstance().getCurrentUser();
+        if (usuario == null || FavoritosManager.isGuest()) {
+            mostrarDialogoRequiereCuentaParaCopiar();
+            return;
+        }
+
+        if (canto == null) {
+            return;
+        }
+
+        if (Constantes.GRUPO_SELECCIONADO == null || Constantes.GRUPO_SELECCIONADO.trim().isEmpty()) {
+            accionPendienteCopiarCanto = true;
+            MenuHelper.mostrarDialogoRequiereGrupo(this, gruposViewModel, () -> accionPendienteCopiarCanto = false);
+            return;
+        }
+
+        abrirEditorCopiaCanto();
+    }
+
+    private void abrirEditorCopiaCanto() {
+        if (canto == null) {
+            return;
+        }
+
+        if (!tonosQuitados && letra != null) {
+            canto.setLetra(letra);
+        }
+
+        Intent i = new Intent(CantoActivity.this, NuevoCantoActivity.class);
+        i.putExtra("tipo", 2);
+        i.putExtra("canto", canto);
+        startActivity(i);
+        Transiciones.left(this);
+    }
+
+    private void mostrarDialogoRequiereCuentaParaCopiar() {
+        new MaterialAlertDialogBuilder(this, R.style.CustomMaterialDialog)
+                .setTitle("Inicia sesión para copiar")
+                .setMessage("Para guardar una copia de este canto en tu repertorio y editar su letra o tonos a tu gusto necesitas iniciar sesión o crear una cuenta gratuita.")
+                .setPositiveButton("Iniciar sesión", (dialog, which) -> {
+                    Intent i = new Intent(CantoActivity.this, LoginActivity.class);
+                    i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
+                    startActivity(i);
+                    Transiciones.fade(this);
+                    finish();
+                })
+                .setNegativeButton(R.string.cancelar, null)
+                .show();
     }
 
     private void eliminarCanto() {

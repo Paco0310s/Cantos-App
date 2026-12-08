@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:paddingHorizontal="20dp"
+    android:paddingTop="12dp"
+    android:paddingBottom="8dp">
+
+    <TextView
+        android:id="@+id/tvMensajeRequiereGrupo"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginBottom="16dp"
+        android:text="@string/msg_requiere_grupo_rapido"
+        android:textColor="@color/text_secondary_color"
+        android:textSize="14sp" />
+
+    <com.google.android.material.button.MaterialButton
+        android:id="@+id/btnCrearRepertorioRapido"
+        android:layout_width="match_parent"
+        android:layout_height="52dp"
+        android:text="@string/btn_crear_repertorio_rapido"
+        android:textAllCaps="false"
+        android:textColor="@color/primary_button_text"
+        android:textSize="15sp"
+        android:textStyle="bold"
+        app:backgroundTint="@color/primary_button_bg"
+        app:cornerRadius="14dp" />
+
+    <com.google.android.material.button.MaterialButton
+        android:id="@+id/btnCrearOtroGrupo"
+        style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+        android:layout_width="match_parent"
+        android:layout_height="52dp"
+        android:layout_marginTop="10dp"
+        android:text="@string/btn_crear_otro_grupo"
+        android:textAllCaps="false"
+        android:textColor="@color/tag_momento_text_color"
+        android:textSize="15sp"
+        android:textStyle="bold"
+        app:backgroundTint="@color/tag_momento_bg_color"
+        app:cornerRadius="14dp"
+        app:strokeWidth="0dp" />
+
+    <com.google.android.material.button.MaterialButton
+        android:id="@+id/btnUnirseOtroGrupo"
+        style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+        android:layout_width="match_parent"
+        android:layout_height="52dp"
+        android:layout_marginTop="10dp"
+        android:text="@string/btn_unirse_codigo_grupo"
+        android:textAllCaps="false"
+        android:textColor="@color/card_title_color"
+        android:textSize="15sp"
+        android:textStyle="bold"
+        app:cornerRadius="14dp"
+        app:strokeColor="@color/card_stroke_color"
+        app:strokeWidth="1dp" />
+
+</LinearLayout>

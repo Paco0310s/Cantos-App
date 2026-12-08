@@ -3,6 +3,12 @@
     xmlns:app="http://schemas.android.com/apk/res-auto">
 
     <item
+        android:id="@+id/duplicarEsquema"
+        android:title="@string/duplicar_esquema"
+        android:icon="@drawable/ic_copy"
+        app:showAsAction="always" />
+
+    <item
         android:id="@+id/eliminar"
         android:title="@string/eliminar"
         android:icon="@drawable/ic_delete"

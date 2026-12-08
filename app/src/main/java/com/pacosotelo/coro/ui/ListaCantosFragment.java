@@ -83,7 +83,7 @@ public class ListaCantosFragment extends Fragment {
     private MaterialButton btnFiltroTiempo;
     private MaterialButton btnLimpiarFiltros;
     private TextView tvResumenFiltros;
-    private Button btnCrearGrupo, btnUnirseGrupo;
+    private Button btnCrearGrupo, btnUnirseGrupo, btnRepertorioRapido;
     private TextView tvNoGroup;
 
     private String textoBusqueda = "";
@@ -93,6 +93,7 @@ public class ListaCantosFragment extends Fragment {
 
     private CantosViewModel cantosViewModel;
     private GruposViewModel gruposViewModel;
+    private boolean accionPendienteNuevoCanto = false;
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
@@ -125,6 +126,24 @@ public class ListaCantosFragment extends Fragment {
             }
         });
 
+        gruposViewModel.getErrorMessage().observe(getViewLifecycleOwner(), error -> {
+            if (error != null && !error.isEmpty()) {
+                accionPendienteNuevoCanto = false;
+                if (btnRepertorioRapido != null) btnRepertorioRapido.setEnabled(true);
+            }
+        });
+
+        gruposViewModel.getGroupOperationSuccess().observe(getViewLifecycleOwner(), success -> {
+            if (Boolean.TRUE.equals(success)
+                    && accionPendienteNuevoCanto
+                    && Constantes.GRUPO_SELECCIONADO != null
+                    && !Constantes.GRUPO_SELECCIONADO.trim().isEmpty()) {
+                accionPendienteNuevoCanto = false;
+                gruposViewModel.clearGroupOperationSuccess();
+                nuevoCanto();
+            }
+        });
+
         lista = root.findViewById(R.id.lista);
         shimmerCantos = root.findViewById(R.id.shimmerCantos);
         containerFiltros = root.findViewById(R.id.containerFiltrosMisCantos);
@@ -141,8 +160,9 @@ public class ListaCantosFragment extends Fragment {
 
         this.fabNuevo = root.findViewById(R.id.fabNuevoCanto);
         this.fabNuevo.setOnClickListener(v -> {
-            if (Constantes.GRUPO_SELECCIONADO == null || Constantes.GRUPO_SELECCIONADO.isEmpty()) {
-                Toast.makeText(getActivity(), getString(R.string.msg_grupo_necesario_canto), Toast.LENGTH_SHORT).show();
+            if (Constantes.GRUPO_SELECCIONADO == null || Constantes.GRUPO_SELECCIONADO.trim().isEmpty()) {
+                accionPendienteNuevoCanto = true;
+                MenuHelper.mostrarDialogoRequiereGrupo(requireActivity(), gruposViewModel, () -> accionPendienteNuevoCanto = false);
                 return;
             }
             nuevoCanto();
@@ -152,9 +172,14 @@ public class ListaCantosFragment extends Fragment {
         tvNoGroup = root.findViewById(R.id.tvNoGroup);
         btnCrearGrupo = root.findViewById(R.id.btnCrearGrupo);
         btnUnirseGrupo = root.findViewById(R.id.btnUnirseGrupo);
+        btnRepertorioRapido = root.findViewById(R.id.btnRepertorioRapido);
 
         btnCrearGrupo.setOnClickListener(v -> MenuHelper.mostrarDialogoCrearGrupo(requireActivity(), gruposViewModel));
         btnUnirseGrupo.setOnClickListener(v -> MenuHelper.mostrarDialogoUnirseGrupo(requireActivity(), gruposViewModel));
+        btnRepertorioRapido.setOnClickListener(v -> {
+            v.setEnabled(false);
+            MenuHelper.crearGrupoRepertorioRapido(requireActivity(), gruposViewModel);
+        });
 
         // Observar estado de carga
         cantosViewModel.getIsLoading().observe(getViewLifecycleOwner(), isLoading -> {
@@ -196,6 +221,7 @@ public class ListaCantosFragment extends Fragment {
                 Constantes.usuario = u;
                 if (u.getGrupos() == null || u.getGrupos().isEmpty() || u.getGrupoActual() == null || u.getGrupoActual().isEmpty()) {
                     if (noGroupContainer != null) noGroupContainer.setVisibility(View.VISIBLE);
+                    if (btnRepertorioRapido != null) btnRepertorioRapido.setEnabled(true);
                     if (containerFiltros != null) containerFiltros.setVisibility(View.GONE);
                     if (containerSinResultados != null) containerSinResultados.setVisibility(View.GONE);
                     if (tvResumenFiltros != null) tvResumenFiltros.setVisibility(View.GONE);

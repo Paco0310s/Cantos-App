@@ -253,6 +253,10 @@ public class ModificarEsquemaActivity extends AppCompatActivity {
 
     @Override
     public boolean onOptionsItemSelected(MenuItem item) {
+        if (item.getItemId() == R.id.duplicarEsquema) {
+            duplicarEsquema();
+            return true;
+        }
         if (item.getItemId() == R.id.eliminar) {
             dr = fd.getReference("esquemas-new");
             FirebaseUser usuario = FirebaseAuth.getInstance().getCurrentUser();
@@ -289,6 +293,24 @@ public class ModificarEsquemaActivity extends AppCompatActivity {
                     .addOnFailureListener(e -> Toast.makeText(ModificarEsquemaActivity.this, "Error de red al verificar permisos", Toast.LENGTH_SHORT).show());
         }
         return super.onOptionsItemSelected(item);
+    }
+
+    private void duplicarEsquema() {
+        String nombreBase = "";
+        if (etNombreEsquema != null && etNombreEsquema.getText() != null) {
+            nombreBase = etNombreEsquema.getText().toString().trim();
+        }
+        if (nombreBase.isEmpty() && esquema != null && esquema.getNombre() != null) {
+            nombreBase = esquema.getNombre().trim();
+        }
+        String nombreCopia = nombreBase.isEmpty() ? "" : nombreBase + " (Copia)";
+
+        Intent i = new Intent(this, NuevoEsquemaActivity.class);
+        i.putExtra("esDuplicado", true);
+        i.putExtra("nombreInicial", nombreCopia);
+        i.putExtra("listaCantosInicial", new ArrayList<>(listaCantos));
+        startActivity(i);
+        Transiciones.left(this);
     }
 
     private void mostrarConfirmacionEliminarEsquema() {

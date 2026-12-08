@@ -189,6 +189,7 @@ public class MenuLateralActivity extends AppCompatActivity {
 
         if (!isGuest && usuario != null) {
             Constantes.usuario = usuario;
+            Constantes.GRUPO_SELECCIONADO = usuario.getGrupoActual() != null ? usuario.getGrupoActual() : "";
 
             tvNameUser.setText(usuario.getNombre());
             tvEmailUser.setText(usuario.getEmail());

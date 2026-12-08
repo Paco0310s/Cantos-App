@@ -21,6 +21,7 @@ import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatDelegate;
 import androidx.appcompat.widget.SearchView;
 
+import com.google.android.material.button.MaterialButton;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.textfield.TextInputEditText;
 import com.google.android.material.textfield.TextInputLayout;
@@ -101,20 +102,83 @@ public class MenuHelper {
         AppCompatDelegate.setDefaultNightMode(newMode ? AppCompatDelegate.MODE_NIGHT_YES : AppCompatDelegate.MODE_NIGHT_NO);
     }
 
-    public static void mostrarDialogoCrearGrupo(Activity activity, GruposViewModel gruposViewModel) {
-        if (activity == null || gruposViewModel == null) return;
-
-        // Recuperar usuario desde la Base de datos localmente si la variable global fue destruida en RAM
+    private static Usuario obtenerUsuarioParaGrupo(Activity activity) {
         Usuario usuarioAUsar = Constantes.usuario;
         if (usuarioAUsar == null) {
             FirebaseUser currentFirebaseUser = FirebaseAuth.getInstance().getCurrentUser();
             if (currentFirebaseUser == null) {
                 Toast.makeText(activity, "Inicia sesión primero", Toast.LENGTH_SHORT).show();
-                return;
+                return null;
             }
             usuarioAUsar = new Usuario();
             usuarioAUsar.setUid(currentFirebaseUser.getUid());
         }
+        return usuarioAUsar;
+    }
+
+    public static void crearGrupoRepertorioRapido(Activity activity, GruposViewModel gruposViewModel) {
+        if (activity == null || gruposViewModel == null) return;
+        Usuario usuarioFinal = obtenerUsuarioParaGrupo(activity);
+        if (usuarioFinal == null) return;
+        gruposViewModel.crearNuevoGrupo(usuarioFinal, activity.getString(R.string.nombre_grupo_personal));
+    }
+
+    public static void mostrarDialogoRequiereGrupo(Activity activity, GruposViewModel gruposViewModel, Runnable onCancel) {
+        if (activity == null || gruposViewModel == null) return;
+
+        Usuario usuarioFinal = obtenerUsuarioParaGrupo(activity);
+        if (usuarioFinal == null) return;
+
+        View dialogView = activity.getLayoutInflater().inflate(R.layout.dialog_requiere_grupo, null);
+        MaterialButton btnRapido = dialogView.findViewById(R.id.btnCrearRepertorioRapido);
+        MaterialButton btnCrearOtro = dialogView.findViewById(R.id.btnCrearOtroGrupo);
+        MaterialButton btnUnirse = dialogView.findViewById(R.id.btnUnirseOtroGrupo);
+
+        final boolean[] actionChosen = {false};
+
+        AlertDialog dialog = new MaterialAlertDialogBuilder(activity, R.style.CustomMaterialDialog)
+                .setTitle(R.string.titulo_requiere_grupo)
+                .setView(dialogView)
+                .setNegativeButton(R.string.cancelar, (d, which) -> {
+                    if (!actionChosen[0] && onCancel != null) {
+                        onCancel.run();
+                    }
+                    d.dismiss();
+                })
+                .create();
+
+        dialog.setOnCancelListener(d -> {
+            if (!actionChosen[0] && onCancel != null) {
+                onCancel.run();
+            }
+        });
+
+        btnRapido.setOnClickListener(v -> {
+            actionChosen[0] = true;
+            dialog.dismiss();
+            crearGrupoRepertorioRapido(activity, gruposViewModel);
+        });
+
+        btnCrearOtro.setOnClickListener(v -> {
+            actionChosen[0] = true;
+            dialog.dismiss();
+            mostrarDialogoCrearGrupo(activity, gruposViewModel);
+        });
+
+        btnUnirse.setOnClickListener(v -> {
+            actionChosen[0] = true;
+            dialog.dismiss();
+            mostrarDialogoUnirseGrupo(activity, gruposViewModel);
+        });
+
+        dialog.show();
+    }
+
+    public static void mostrarDialogoCrearGrupo(Activity activity, GruposViewModel gruposViewModel) {
+        if (activity == null || gruposViewModel == null) return;
+
+        Usuario usuarioFinal = obtenerUsuarioParaGrupo(activity);
+        if (usuarioFinal == null) return;
 
         MaterialAlertDialogBuilder builder = new MaterialAlertDialogBuilder(activity, R.style.CustomMaterialDialog);
         builder.setTitle(activity.getString(R.string.titulo_crear_grupo));
@@ -127,7 +191,6 @@ public class MenuHelper {
         builder.setView(dialogView);
         builder.setCancelable(true);
         builder.setNegativeButton(activity.getString(R.string.cancelar), (dialog, which) -> dialog.dismiss());
-        final Usuario usuarioFinal = usuarioAUsar;
         builder.setPositiveButton(activity.getString(R.string.btn_crear), (dialog, which) -> {
             String nombreGrupo = inputEditText.getText() != null ? inputEditText.getText().toString().trim() : "";
             if (!nombreGrupo.isEmpty()) {
@@ -143,16 +206,8 @@ public class MenuHelper {
     public static void mostrarDialogoUnirseGrupo(Activity activity, GruposViewModel gruposViewModel) {
         if (activity == null || gruposViewModel == null) return;
 
-        Usuario usuarioAUsar = Constantes.usuario;
-        if (usuarioAUsar == null) {
-            FirebaseUser currentFirebaseUser = FirebaseAuth.getInstance().getCurrentUser();
-            if (currentFirebaseUser == null) {
-                Toast.makeText(activity, "Inicia sesión primero", Toast.LENGTH_SHORT).show();
-                return;
-            }
-            usuarioAUsar = new Usuario();
-            usuarioAUsar.setUid(currentFirebaseUser.getUid());
-        }
+        Usuario usuarioFinal = obtenerUsuarioParaGrupo(activity);
+        if (usuarioFinal == null) return;
 
         MaterialAlertDialogBuilder builder = new MaterialAlertDialogBuilder(activity, R.style.CustomMaterialDialog);
         builder.setTitle(activity.getString(R.string.titulo_unirse_grupo));
@@ -166,7 +221,6 @@ public class MenuHelper {
         builder.setView(dialogView);
         builder.setCancelable(true);
         builder.setNegativeButton(activity.getString(R.string.cancelar), (dialog, which) -> dialog.dismiss());
-        final Usuario usuarioFinal = usuarioAUsar;
         builder.setPositiveButton(activity.getString(R.string.btn_unirse), (dialog, which) -> {
             String codigo = inputEditText.getText() != null ? inputEditText.getText().toString().trim().toUpperCase() : "";
             if (codigo.length() == 6) {

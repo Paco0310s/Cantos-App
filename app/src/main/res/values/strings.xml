@@ -160,4 +160,17 @@
     <string name="msg_permiso_denegado">No se pudo acceder al almacenamiento: permiso denegado</string>
     <string name="msg_grupo_activo">Grupo activo: %1$s</string>
     <string name="titulo_gestion_grupos">Gestión de Grupos</string>
+    <string name="copiar_a_mi_repertorio">Copiar a mi repertorio</string>
+    <string name="copiar_canto">Copiar a mi repertorio</string>
+    <string name="guardar_en_repertorio">Guardar en mi repertorio</string>
+    <string name="msg_canto_copiado_repertorio">Canto guardado en tu repertorio</string>
+    <string name="titulo_requiere_grupo">Necesitas un grupo</string>
+    <string name="msg_requiere_grupo_rapido">Tus cantos y esquemas se guardan dentro de un grupo. Puedes crear uno personal rápido («Mi Repertorio») o elegir otra opción:</string>
+    <string name="nombre_grupo_personal">Mi Repertorio</string>
+    <string name="btn_crear_repertorio_rapido">Crear \"Mi Repertorio\" rápido</string>
+    <string name="btn_crear_otro_grupo">Crear grupo con otro nombre</string>
+    <string name="btn_unirse_codigo_grupo">Unirme a un grupo con código</string>
+    <string name="duplicar_esquema">Duplicar esquema</string>
+    <string name="titulo_duplicar_esquema">Duplicar Esquema</string>
+    <string name="msg_esquema_duplicado">Esquema duplicado correctamente</string>
 </resources>

@@ -8,6 +8,7 @@ import android.view.LayoutInflater;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.ImageButton;
 import android.widget.RelativeLayout;
 import android.widget.TextView;
 
@@ -128,6 +129,7 @@ public class AdaptadorEsquemas extends RecyclerView.Adapter<AdaptadorEsquemas.Vi
 
     public class ViewHolder extends RecyclerView.ViewHolder {
         TextView nombreEsquema;
+        ImageButton btnDuplicarEsquema;
         RecyclerView listaCantosEsquema;
         CardView cvEsquema;
         RelativeLayout rlEsquema;
@@ -137,6 +139,7 @@ public class AdaptadorEsquemas extends RecyclerView.Adapter<AdaptadorEsquemas.Vi
             super(itemView);
 
             nombreEsquema = itemView.findViewById(R.id.tvNombreEsquema);
+            btnDuplicarEsquema = itemView.findViewById(R.id.btnDuplicarEsquema);
             listaCantosEsquema = itemView.findViewById(R.id.lvCantosEsquema);
             listaCantosEsquema.setLayoutManager(new LinearLayoutManager(contexto));
             listaCantosEsquema.setRecycledViewPool(viewPool);
@@ -152,22 +155,10 @@ public class AdaptadorEsquemas extends RecyclerView.Adapter<AdaptadorEsquemas.Vi
                 int pos = getAbsoluteAdapterPosition();
                 if (listaEsquemas == null || pos < 0 || pos >= listaEsquemas.size()) return;
                 Esquema esquema = listaEsquemas.get(pos);
-                
-                // Asegurar que el esquema que se pasa tenga los cantos completos, 
+
+                // Asegurar que el esquema que se pasa tenga los cantos completos,
                 // resolviéndolos primero si es que Firebase solo mandó los cantosIds
-                List<Canto> cantosResueltos = new ArrayList<>();
-                if (esquema.getCantosIds() != null && mapaCantosGlobales != null) {
-                    for (String cantoId : esquema.getCantosIds()) {
-                        Canto c = mapaCantosGlobales.get(cantoId);
-                        if (c != null) {
-                            cantosResueltos.add(c);
-                        }
-                    }
-                }
-                if (cantosResueltos.isEmpty() && esquema.getCantos() != null) {
-                    cantosResueltos.addAll(esquema.getCantos());
-                }
-                esquema.setCantos(new ArrayList<>(cantosResueltos));
+                esquema.setCantos(resolverCantos(esquema));
 
                 Intent i = new Intent(contexto, ModificarEsquemaActivity.class);
                 i.putExtra("esquema", esquema);
@@ -176,26 +167,36 @@ public class AdaptadorEsquemas extends RecyclerView.Adapter<AdaptadorEsquemas.Vi
                     Transiciones.left((Activity) contexto);
                 }
             });
+
+            if (btnDuplicarEsquema != null) {
+                btnDuplicarEsquema.setOnClickListener(v -> {
+                    int pos = getAbsoluteAdapterPosition();
+                    if (listaEsquemas == null || pos < 0 || pos >= listaEsquemas.size()) return;
+                    Esquema esquema = listaEsquemas.get(pos);
+                    if (esquema == null) return;
+
+                    ArrayList<Canto> cantosResueltos = resolverCantos(esquema);
+                    String nombreCopia = (esquema.getNombre() != null && !esquema.getNombre().trim().isEmpty())
+                            ? esquema.getNombre().trim() + " (Copia)"
+                            : "";
+
+                    Intent i = new Intent(contexto, NuevoEsquemaActivity.class);
+                    i.putExtra("esDuplicado", true);
+                    i.putExtra("nombreInicial", nombreCopia);
+                    i.putExtra("listaCantosInicial", cantosResueltos);
+                    contexto.startActivity(i);
+                    if (contexto instanceof Activity) {
+                        Transiciones.left((Activity) contexto);
+                    }
+                });
+            }
         }
 
         private void bindData(final Esquema esquema) {
             if (esquema == null) return;
             nombreEsquema.setText(esquema.getNombre() != null ? esquema.getNombre() : "");
 
-            List<Canto> cantos = new ArrayList<>();
-            if (esquema.getCantosIds() != null && mapaCantosGlobales != null) {
-                for (String cantoId : esquema.getCantosIds()) {
-                    Canto c = mapaCantosGlobales.get(cantoId);
-                    if (c != null) {
-                        cantos.add(c);
-                    }
-                }
-            }
-            
-            // Retrocompatibilidad con esquemas viejos que aún tengan "cantos"
-            if (cantos.isEmpty() && esquema.getCantos() != null) {
-                cantos.addAll(esquema.getCantos());
-            }
+            List<Canto> cantos = resolverCantos(esquema);
 
             CantoItemAdapter adapter = new CantoItemAdapter(cantos, (canto, i) -> {
                 int pos = getAbsoluteAdapterPosition();
@@ -217,5 +218,22 @@ public class AdaptadorEsquemas extends RecyclerView.Adapter<AdaptadorEsquemas.Vi
             listaCantosEsquema.setAdapter(adapter);
         }
 
+    }
+
+    private ArrayList<Canto> resolverCantos(Esquema esquema) {
+        ArrayList<Canto> cantos = new ArrayList<>();
+        if (esquema == null) return cantos;
+        if (esquema.getCantosIds() != null && mapaCantosGlobales != null) {
+            for (String cantoId : esquema.getCantosIds()) {
+                Canto c = mapaCantosGlobales.get(cantoId);
+                if (c != null) {
+                    cantos.add(c);
+                }
+            }
+        }
+        if (cantos.isEmpty() && esquema.getCantos() != null) {
+            cantos.addAll(esquema.getCantos());
+        }
+        return cantos;
     }
 }

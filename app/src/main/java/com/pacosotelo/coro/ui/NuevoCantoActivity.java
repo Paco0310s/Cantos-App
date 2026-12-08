@@ -133,7 +133,7 @@ public class NuevoCantoActivity extends AppCompatActivity {
 
         currentUser = FirebaseAuth.getInstance().getCurrentUser();
 
-        tipo = datos.getInt("tipo");
+        tipo = (datos != null) ? datos.getInt("tipo", 0) : 0;
 
         switch (tipo) {
             case 0:
@@ -143,6 +143,10 @@ public class NuevoCantoActivity extends AppCompatActivity {
             case 1:
                 actionBar.setTitle(R.string.modificar_canto);
                 modificarCanto();
+                break;
+            case 2:
+                actionBar.setTitle(R.string.copiar_canto);
+                copiarCanto();
                 break;
         }
     }
@@ -216,7 +220,7 @@ public class NuevoCantoActivity extends AppCompatActivity {
                 for (int i = 0; i < arrayMomentos.length; i++) arrayMomentos[i] = momentos.get(i);
                 checkedItemsMomentos = new boolean[arrayMomentos.length];
 
-                if(tipo==1) {
+                if ((tipo == 1 || tipo == 2) && canto != null && canto.getMomentos() != null) {
                     for(int i = 0; i < arrayMomentos.length; i++) {
                         for (int j = 0; j < canto.getMomentos().size(); j++) {
                             if (Objects.equals(arrayMomentos[i], canto.getMomentos().get(j))) checkedItemsMomentos[i] = true;
@@ -244,7 +248,7 @@ public class NuevoCantoActivity extends AppCompatActivity {
                 for (int i = 0; i < arrayTiempos.length; i++) arrayTiempos[i] = tiempos.get(i);
                 checkedItemsTiempos = new boolean[arrayTiempos.length];
 
-                if(tipo==1) {
+                if ((tipo == 1 || tipo == 2) && canto != null && canto.getTiempos() != null) {
                     for(int i = 0; i < arrayTiempos.length; i++) {
                         for (int j = 0; j < canto.getTiempos().size(); j++) {
                             if (Objects.equals(arrayTiempos[i], canto.getTiempos().get(j))) checkedItemsTiempos[i] = true;
@@ -282,9 +286,23 @@ public class NuevoCantoActivity extends AppCompatActivity {
 
     private void modificarCanto() {
         bAgregar.setText(R.string.modificar);
+        cargarDatosDesdeCanto(obtenerCantoDelIntent());
+    }
 
-        canto = (Canto) this.getIntent().getSerializableExtra("canto");
+    private void copiarCanto() {
+        bAgregar.setText(R.string.guardar_en_repertorio);
+        cargarDatosDesdeCanto(obtenerCantoDelIntent());
+    }
 
+    private Canto obtenerCantoDelIntent() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            return this.getIntent().getSerializableExtra("canto", Canto.class);
+        }
+        return (Canto) this.getIntent().getSerializableExtra("canto");
+    }
+
+    private void cargarDatosDesdeCanto(Canto origen) {
+        canto = origen;
         if (canto != null) {
             if (canto.getNombre() != null) etNombre.setText(canto.getNombre());
             if (canto.getAutor() != null && etAutor != null) etAutor.setText(canto.getAutor());
@@ -310,6 +328,7 @@ public class NuevoCantoActivity extends AppCompatActivity {
     private void handleBackPress() {
         switch (tipo) {
             case 0:
+            case 2:
                 regresar_lista();
                 break;
             case 1:
@@ -531,11 +550,15 @@ public class NuevoCantoActivity extends AppCompatActivity {
                 tiemposSeleccionados.clear();
 
                 // Limpiar las selecciones de los checkboxes
-                for (int i = 0; i < checkedItemsMomentos.length; i++) {
-                    checkedItemsMomentos[i] = false;
+                if (checkedItemsMomentos != null) {
+                    for (int i = 0; i < checkedItemsMomentos.length; i++) {
+                        checkedItemsMomentos[i] = false;
+                    }
                 }
-                for (int i = 0; i < checkedItemsTiempos.length; i++) {
-                    checkedItemsTiempos[i] = false;
+                if (checkedItemsTiempos != null) {
+                    for (int i = 0; i < checkedItemsTiempos.length; i++) {
+                        checkedItemsTiempos[i] = false;
+                    }
                 }
                 break;
             case 1:
@@ -548,6 +571,19 @@ public class NuevoCantoActivity extends AppCompatActivity {
                 dr.child(canto_mod.getId()).setValue(canto_mod);
                 Log.d("FIREBASE_TRACE", "=====================> DATOS ACTUALIZADOS CON ÉXITO: Canto (" + canto_mod.getId() + ")");
                 Toast.makeText(this, "Canto modificado", Toast.LENGTH_SHORT).show();
+
+                canto = canto_mod;
+                verCanto();
+                break;
+            case 2:
+                canto_mod.setId(UUID.randomUUID().toString());
+                canto_mod.setCreado_por(currentUser.getUid());
+                canto_mod.setModificado_por(currentUser.getUid());
+                canto_mod.setFecha_creacion(fechaIso);
+
+                dr.child(canto_mod.getId()).setValue(canto_mod);
+                Log.d("FIREBASE_TRACE", "=====================> CANTO COPIADO A REPERTORIO: (" + canto_mod.getId() + ")");
+                Toast.makeText(this, getString(R.string.msg_canto_copiado_repertorio), Toast.LENGTH_SHORT).show();
 
                 canto = canto_mod;
                 verCanto();

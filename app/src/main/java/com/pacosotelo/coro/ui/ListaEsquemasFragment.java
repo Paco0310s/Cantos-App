@@ -73,12 +73,13 @@ public class ListaEsquemasFragment extends Fragment {
     private AdaptadorEsquemas adapter;
     private FloatingActionButton fabNuevo;
     private View noGroupContainerEsquemas;
-    private Button btnCrearGrupoEsquemas, btnUnirseGrupoEsquemas;
+    private Button btnCrearGrupoEsquemas, btnUnirseGrupoEsquemas, btnRepertorioRapidoEsquemas;
     private TextView tvNoGroupEsquemas;
     private ShimmerFrameLayout shimmerEsquemas;
     private EsquemasViewModel esquemasViewModel;
     private GruposViewModel gruposViewModel;
     private CantosViewModel cantosViewModel;
+    private boolean accionPendienteNuevoEsquema = false;
     
     @Override
     public void onCreate(Bundle savedInstanceState) {
@@ -127,8 +128,9 @@ public class ListaEsquemasFragment extends Fragment {
         this.fabNuevo = root.findViewById(R.id.fabNuevoEsquema);
         this.fabNuevo.setOnClickListener(v -> {
             // Verificar que el usuario tenga un grupo seleccionado antes de permitir crear un esquema
-            if (Constantes.GRUPO_SELECCIONADO == null || Constantes.GRUPO_SELECCIONADO.isEmpty()) {
-                Toast.makeText(getActivity(), getString(R.string.msg_grupo_necesario_esquema), Toast.LENGTH_SHORT).show();
+            if (Constantes.GRUPO_SELECCIONADO == null || Constantes.GRUPO_SELECCIONADO.trim().isEmpty()) {
+                accionPendienteNuevoEsquema = true;
+                MenuHelper.mostrarDialogoRequiereGrupo(requireActivity(), gruposViewModel, () -> accionPendienteNuevoEsquema = false);
             } else {
                 nuevoEsquema();
             }
@@ -138,15 +140,38 @@ public class ListaEsquemasFragment extends Fragment {
         tvNoGroupEsquemas = root.findViewById(R.id.tvNoGroupEsquemas);
         btnCrearGrupoEsquemas = root.findViewById(R.id.btnCrearGrupoEsquemas);
         btnUnirseGrupoEsquemas = root.findViewById(R.id.btnUnirseGrupoEsquemas);
+        btnRepertorioRapidoEsquemas = root.findViewById(R.id.btnRepertorioRapidoEsquemas);
 
         btnCrearGrupoEsquemas.setOnClickListener(v -> MenuHelper.mostrarDialogoCrearGrupo(requireActivity(), gruposViewModel));
         btnUnirseGrupoEsquemas.setOnClickListener(v -> MenuHelper.mostrarDialogoUnirseGrupo(requireActivity(), gruposViewModel));
+        btnRepertorioRapidoEsquemas.setOnClickListener(v -> {
+            v.setEnabled(false);
+            MenuHelper.crearGrupoRepertorioRapido(requireActivity(), gruposViewModel);
+        });
 
         gruposViewModel = new ViewModelProvider(requireActivity()).get(GruposViewModel.class);
         gruposViewModel.getGroupCreatedMessage().observe(getViewLifecycleOwner(), mensaje -> {
             if (mensaje != null && !mensaje.isEmpty()) {
                 Toast.makeText(getActivity(), mensaje, Toast.LENGTH_LONG).show();
                 gruposViewModel.clearGroupCreatedMessage();
+            }
+        });
+
+        gruposViewModel.getErrorMessage().observe(getViewLifecycleOwner(), error -> {
+            if (error != null && !error.isEmpty()) {
+                accionPendienteNuevoEsquema = false;
+                if (btnRepertorioRapidoEsquemas != null) btnRepertorioRapidoEsquemas.setEnabled(true);
+            }
+        });
+
+        gruposViewModel.getGroupOperationSuccess().observe(getViewLifecycleOwner(), success -> {
+            if (Boolean.TRUE.equals(success)
+                    && accionPendienteNuevoEsquema
+                    && Constantes.GRUPO_SELECCIONADO != null
+                    && !Constantes.GRUPO_SELECCIONADO.trim().isEmpty()) {
+                accionPendienteNuevoEsquema = false;
+                gruposViewModel.clearGroupOperationSuccess();
+                nuevoEsquema();
             }
         });
 
@@ -208,6 +233,7 @@ public class ListaEsquemasFragment extends Fragment {
                 Constantes.usuario = u;
                 if (u.getGrupos() == null || u.getGrupos().isEmpty() || u.getGrupoActual() == null || u.getGrupoActual().isEmpty()) {
                     noGroupContainerEsquemas.setVisibility(View.VISIBLE);
+                    if (btnRepertorioRapidoEsquemas != null) btnRepertorioRapidoEsquemas.setEnabled(true);
                     rvEsquemas.setVisibility(View.GONE);
                     fabNuevo.setVisibility(View.INVISIBLE);
                     if (shimmerEsquemas != null) {

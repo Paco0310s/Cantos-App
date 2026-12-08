@@ -97,6 +97,21 @@
                     app:cornerRadius="14dp"
                     app:strokeWidth="0dp" />
 
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnRepertorioRapidoEsquemas"
+                    style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+                    android:layout_width="match_parent"
+                    android:layout_height="52dp"
+                    android:layout_marginTop="10dp"
+                    android:text="@string/btn_crear_repertorio_rapido"
+                    android:textAllCaps="false"
+                    android:textColor="@color/card_title_color"
+                    android:textSize="15sp"
+                    android:textStyle="bold"
+                    app:cornerRadius="14dp"
+                    app:strokeColor="@color/card_stroke_color"
+                    app:strokeWidth="1dp" />
+
             </LinearLayout>
 
         </com.google.android.material.card.MaterialCardView>

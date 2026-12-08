@@ -22,6 +22,7 @@ import android.widget.ArrayAdapter;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.ListView;
+import android.widget.TextView;
 import android.widget.Toast;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 
@@ -46,8 +47,6 @@ import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
 
-import androidx.recyclerview.widget.LinearLayoutManager;
-import androidx.recyclerview.widget.RecyclerView;
 import com.pacosotelo.coro.tools.CantoEsquemaEditAdapter;
 
 public class NuevoEsquemaActivity extends AppCompatActivity {
@@ -59,6 +58,7 @@ public class NuevoEsquemaActivity extends AppCompatActivity {
     private final ArrayList<Canto> listaCantos = new ArrayList<>();
     CantoEsquemaEditAdapter adapter2;
     private EsquemasViewModel esquemasViewModel;
+    private boolean esDuplicado = false;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -77,10 +77,17 @@ public class NuevoEsquemaActivity extends AppCompatActivity {
         Toolbar toolbar = findViewById(R.id.toolbar);
         setSupportActionBar(toolbar);
 
+        esDuplicado = getIntent().getBooleanExtra("esDuplicado", false);
+
         ActionBar actionBar = getSupportActionBar();
         assert actionBar != null;
-        actionBar.setTitle(getString(R.string.titulo_nuevo_esquema));
+        actionBar.setTitle(getString(esDuplicado ? R.string.titulo_duplicar_esquema : R.string.titulo_nuevo_esquema));
         actionBar.setDisplayHomeAsUpEnabled(true);
+
+        TextView tvHeaderEsquema = findViewById(R.id.tvHeaderEsquema);
+        if (tvHeaderEsquema != null && esDuplicado) {
+            tvHeaderEsquema.setText(R.string.titulo_duplicar_esquema);
+        }
 
         fd = FirebaseDatabase.getInstance();
         dr = fd.getReference();
@@ -91,11 +98,31 @@ public class NuevoEsquemaActivity extends AppCompatActivity {
         rvCantosEsquema = findViewById(R.id.rvCantosEsquema);
         rvCantosEsquema.setLayoutManager(new LinearLayoutManager(this));
 
+        if (esDuplicado) {
+            String nombreInicial = getIntent().getStringExtra("nombreInicial");
+            if (etNombreEsquema != null && nombreInicial != null) {
+                etNombreEsquema.setText(nombreInicial);
+                etNombreEsquema.setSelection(nombreInicial.length());
+            }
+            Object rawCantos = getIntent().getSerializableExtra("listaCantosInicial");
+            if (rawCantos instanceof ArrayList<?>) {
+                for (Object obj : (ArrayList<?>) rawCantos) {
+                    if (obj instanceof Canto) {
+                        listaCantos.add((Canto) obj);
+                    }
+                }
+            }
+        }
+
         esquemasViewModel = new ViewModelProvider(this).get(EsquemasViewModel.class);
 
         esquemasViewModel.getSaveSuccess().observe(this, isSuccess -> {
             if (isSuccess) {
-                Toast.makeText(this, getString(R.string.msg_esquema_agregado), Toast.LENGTH_SHORT).show();
+                Toast.makeText(
+                        this,
+                        getString(esDuplicado ? R.string.msg_esquema_duplicado : R.string.msg_esquema_agregado),
+                        Toast.LENGTH_SHORT
+                ).show();
                 regresar();
             }
         });
@@ -301,12 +328,12 @@ public class NuevoEsquemaActivity extends AppCompatActivity {
 
     private void guardarEsquema() {
         // Validar datos
-        if(etNombreEsquema.getText().toString().isEmpty()) {
+        if (etNombreEsquema.getText().toString().trim().isEmpty()) {
             Toast.makeText(this, getString(R.string.msg_ingresa_nombre_esquema), Toast.LENGTH_SHORT).show();
             return;
         }
 
-        if(listaCantos.isEmpty()) {
+        if (listaCantos.isEmpty()) {
             Toast.makeText(this, getString(R.string.msg_agrega_un_canto), Toast.LENGTH_SHORT).show();
             return;
         }
@@ -320,7 +347,9 @@ public class NuevoEsquemaActivity extends AppCompatActivity {
 
         List<String> cantosIds = new ArrayList<>();
         for (Canto c : listaCantos) {
-            cantosIds.add(c.getId());
+            if (c != null && c.getId() != null) {
+                cantosIds.add(c.getId());
+            }
         }
         esquema.setCantosIds(cantosIds);
 

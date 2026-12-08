@@ -31,6 +31,13 @@
         />
 
     <item
+        android:id="@+id/copiarAMiRepertorio"
+        android:title="@string/copiar_a_mi_repertorio"
+        android:icon="@drawable/ic_copy"
+        app:showAsAction="never"
+        />
+
+    <item
         android:id="@+id/eliminar"
         android:title="@string/eliminar"
         android:icon="@drawable/ic_delete"

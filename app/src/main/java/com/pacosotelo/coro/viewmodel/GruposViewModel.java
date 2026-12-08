@@ -78,6 +78,14 @@ public class GruposViewModel extends ViewModel {
         groupCreatedMessage.setValue(null);
     }
 
+    public void clearGroupOperationSuccess() {
+        groupOperationSuccess.setValue(null);
+    }
+
+    public void clearErrorMessage() {
+        errorMessage.setValue(null);
+    }
+
     // Subida de foto de perfil deshabilitada temporalmente
     /*
     public LiveData<String> getPhotoUploadSuccess() {
