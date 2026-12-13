@@ -84,7 +84,7 @@
             android:resource="@color/color_dialog_button" />
         <meta-data
             android:name="com.google.firebase.messaging.default_notification_channel_id"
-            android:value="canal_coro" />
+            android:value="canal_coro_alta" />
 
         <provider
             android:name="androidx.core.content.FileProvider"

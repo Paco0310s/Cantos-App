@@ -37,6 +37,8 @@ import com.google.android.play.core.review.ReviewInfo;
 import com.google.android.play.core.review.ReviewManager;
 import com.google.android.play.core.review.ReviewManagerFactory;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
+import com.google.firebase.database.FirebaseDatabase;
+import com.google.firebase.messaging.FirebaseMessaging;
 import com.pacosotelo.coro.R;
 import com.pacosotelo.coro.databinding.ActivityMenuLateralBinding;
 import com.pacosotelo.coro.modelos.Usuario;
@@ -44,6 +46,7 @@ import com.pacosotelo.coro.tools.Constantes;
 import com.pacosotelo.coro.tools.EdgeToEdgeHelper;
 import com.pacosotelo.coro.tools.FavoritosManager;
 import com.pacosotelo.coro.tools.MenuHelper;
+import com.pacosotelo.coro.tools.NotificacionesHelper;
 import com.pacosotelo.coro.tools.Transiciones;
 import com.squareup.picasso.Picasso;
 // import java.io.File;
@@ -150,6 +153,16 @@ public class MenuLateralActivity extends AppCompatActivity {
                 mostrarDialogoRequiereCuenta();
                 return false;
             }
+            if (itemId == R.id.nav_notificacion_general) {
+                drawer.closeDrawers();
+                NotificacionesHelper.mostrarDialogoEnviar(
+                        this,
+                        "general",
+                        null,
+                        "Destinatarios: Todos los usuarios de la app"
+                );
+                return false;
+            }
             boolean handled = NavigationUI.onNavDestinationSelected(item, navController);
             if (handled) {
                 markSelectedDrawerItem(itemId);
@@ -204,6 +217,11 @@ public class MenuLateralActivity extends AppCompatActivity {
                     != PackageManager.PERMISSION_GRANTED) {
                 notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS);
             }
+
+            suscribirAGruposUsuario(usuario);
+            if (usuario.getUid() != null && !usuario.getUid().isEmpty()) {
+                verificarAdminApp(usuario.getUid());
+            }
         } else {
             Constantes.usuario = null;
             Constantes.GRUPO_SELECCIONADO = "";
@@ -247,6 +265,36 @@ public class MenuLateralActivity extends AppCompatActivity {
         startActivity(i);
         Transiciones.fade(this);
         finish();
+    }
+
+    private void suscribirAGruposUsuario(Usuario user) {
+        if (user == null) return;
+        FirebaseMessaging messaging = FirebaseMessaging.getInstance();
+        if (user.getGrupos() != null) {
+            for (String gUuid : user.getGrupos()) {
+                if (gUuid != null && !gUuid.trim().isEmpty()) {
+                    messaging.subscribeToTopic("grupo_" + gUuid.trim());
+                }
+            }
+        }
+        if (user.getGrupoActual() != null && !user.getGrupoActual().trim().isEmpty()) {
+            messaging.subscribeToTopic("grupo_" + user.getGrupoActual().trim());
+        }
+    }
+
+    private void verificarAdminApp(String uid) {
+        FirebaseDatabase.getInstance().getReference("constantes")
+                .child("admins_app")
+                .child(uid)
+                .get()
+                .addOnSuccessListener(snapshot -> {
+                    if (isFinishing() || isDestroyed() || navigationView == null) return;
+                    boolean esAdminApp = snapshot.exists() && Boolean.TRUE.equals(snapshot.getValue(Boolean.class));
+                    MenuItem secAdmin = navigationView.getMenu().findItem(R.id.nav_section_admin);
+                    if (secAdmin != null) {
+                        secAdmin.setVisible(esAdminApp);
+                    }
+                });
     }
 
     private void mostrarDialogoRequiereCuenta() {

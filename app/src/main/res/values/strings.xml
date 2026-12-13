@@ -173,4 +173,10 @@
     <string name="duplicar_esquema">Duplicar esquema</string>
     <string name="titulo_duplicar_esquema">Duplicar Esquema</string>
     <string name="msg_esquema_duplicado">Esquema duplicado correctamente</string>
+    <string name="titulo_seccion_admin">Administración</string>
+    <string name="notificacion_general">Notificación general</string>
+    <string name="enviar_aviso_grupo">Enviar aviso al grupo</string>
+    <string name="titulo_enviar_notificacion">Enviar notificación</string>
+    <string name="btn_enviar">Enviar</string>
+    <string name="msg_notificacion_enviada">Notificación enviada correctamente</string>
 </resources>

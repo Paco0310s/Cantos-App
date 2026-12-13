@@ -31,6 +31,7 @@ import com.pacosotelo.coro.modelos.Usuario;
 import com.pacosotelo.coro.tools.AdaptadorMiembros;
 import com.pacosotelo.coro.tools.Constantes;
 import com.pacosotelo.coro.tools.EdgeToEdgeHelper;
+import com.pacosotelo.coro.tools.NotificacionesHelper;
 import com.pacosotelo.coro.tools.Transiciones;
 
 import java.util.ArrayList;
@@ -45,6 +46,7 @@ public class MiembrosGrupoActivity extends AppCompatActivity {
     private Grupo grupo;
     private RecyclerView rvMiembros;
     private ProgressBar pbMiembros;
+    private MaterialButton bNotificarGrupo;
     private AdaptadorMiembros adaptador;
     private List<Usuario> listaMiembros = new ArrayList<>();
     private List<String> listaAdmins = new ArrayList<>();
@@ -89,6 +91,7 @@ public class MiembrosGrupoActivity extends AppCompatActivity {
         TextView tvNombreGrupoHeader = findViewById(R.id.tvNombreGrupoHeader);
         TextView tvCodigoGrupoHeader = findViewById(R.id.tvCodigoGrupoHeader);
         MaterialButton bCompartirCodigo = findViewById(R.id.bCompartirCodigo);
+        bNotificarGrupo = findViewById(R.id.bNotificarGrupo);
 
         if (tvNombreGrupoHeader != null) tvNombreGrupoHeader.setText(grupo.getNombre());
         if (tvCodigoGrupoHeader != null) tvCodigoGrupoHeader.setText("Código: " + (grupo.getCodigo() != null ? grupo.getCodigo() : "Sin código"));
@@ -100,6 +103,16 @@ public class MiembrosGrupoActivity extends AppCompatActivity {
                 sendIntent.putExtra(Intent.EXTRA_TEXT, "¡Únete a nuestro coro " + grupo.getNombre() + " en la app Cantos! Código de grupo: " + grupo.getCodigo());
                 startActivity(Intent.createChooser(sendIntent, "Invitar al grupo vía..."));
             });
+        }
+
+        if (bNotificarGrupo != null) {
+            bNotificarGrupo.setOnClickListener(v -> NotificacionesHelper.mostrarDialogoEnviar(
+                    this,
+                    "grupo",
+                    grupo.getUuid(),
+                    "Grupo: " + (grupo.getNombre() != null ? grupo.getNombre() : "")
+            ));
+            actualizarVisibilidadNotificarGrupo();
         }
 
         rvMiembros = findViewById(R.id.rvMiembros);
@@ -115,6 +128,15 @@ public class MiembrosGrupoActivity extends AppCompatActivity {
         rvMiembros.setAdapter(adaptador);
 
         cargarAdminsYMiembros();
+    }
+
+    private void actualizarVisibilidadNotificarGrupo() {
+        if (bNotificarGrupo == null || grupo == null) return;
+        boolean esAdmin = currentUser != null && (
+                Objects.equals(currentUser.getUid(), grupo.getAdmin_id())
+                        || listaAdmins.contains(currentUser.getUid())
+        );
+        bNotificarGrupo.setVisibility(esAdmin ? View.VISIBLE : View.GONE);
     }
 
     private void cargarAdminsYMiembros() {
@@ -142,6 +164,8 @@ public class MiembrosGrupoActivity extends AppCompatActivity {
                 if (grupo.getAdmin_id() != null && !listaAdmins.contains(grupo.getAdmin_id())) {
                     listaAdmins.add(grupo.getAdmin_id());
                 }
+
+                actualizarVisibilidadNotificarGrupo();
 
                 if (adaptador != null) {
                     adaptador.notifyDataSetChanged();
