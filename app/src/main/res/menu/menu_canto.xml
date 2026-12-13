@@ -10,30 +10,9 @@
         />
 
     <item
-        android:id="@+id/disminuirLetra"
-        android:icon="@drawable/ic_menos"
-        android:title="@string/disminuir_tamano_letra"
-        app:showAsAction="never"
-        />
-
-    <item
-        android:id="@+id/aumentarLetra"
-        android:icon="@drawable/ic_mas"
-        android:title="@string/aumentar_tamano_letra"
-        app:showAsAction="never"
-        />
-
-    <item
         android:id="@+id/modificar"
         android:title="@string/modificar"
         android:icon="@drawable/ic_edit"
-        app:showAsAction="never"
-        />
-
-    <item
-        android:id="@+id/copiarAMiRepertorio"
-        android:title="@string/copiar_a_mi_repertorio"
-        android:icon="@drawable/ic_copy"
         app:showAsAction="never"
         />
 
@@ -45,16 +24,22 @@
         />
 
     <item
-        android:id="@+id/quitarTonos"
-        android:visible="false"
-        android:title="@string/quitar_tonos"
-        android:icon="@drawable/ic_notes"
+        android:id="@+id/copiarAMiRepertorio"
+        android:title="@string/copiar_a_mi_repertorio"
+        android:icon="@drawable/ic_copy"
+        app:showAsAction="never"
+        />
+
+    <item
+        android:id="@+id/tamanoLetra"
+        android:icon="@drawable/ic_mas"
+        android:title="@string/tamano_letra"
         app:showAsAction="never"
         />
 
     <item
         android:id="@+id/transportarTono"
-        android:title="Transportar a otro tono"
+        android:title="@string/transportar_tono"
         android:icon="@drawable/ic_notes"
         app:showAsAction="never"
         />
@@ -63,6 +48,14 @@
         android:id="@+id/pdf"
         android:title="@string/exportar_pdf"
         android:icon="@drawable/ic_pdf_24"
+        app:showAsAction="never"
+        />
+
+    <item
+        android:id="@+id/quitarTonos"
+        android:visible="false"
+        android:title="@string/quitar_tonos"
+        android:icon="@drawable/ic_notes"
         app:showAsAction="never"
         />
 </menu>

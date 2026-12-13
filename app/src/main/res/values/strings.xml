@@ -179,4 +179,6 @@
     <string name="titulo_enviar_notificacion">Enviar notificación</string>
     <string name="btn_enviar">Enviar</string>
     <string name="msg_notificacion_enviada">Notificación enviada correctamente</string>
+    <string name="tamano_letra">Tamaño de letra</string>
+    <string name="transportar_tono">Transportar tono</string>
 </resources>

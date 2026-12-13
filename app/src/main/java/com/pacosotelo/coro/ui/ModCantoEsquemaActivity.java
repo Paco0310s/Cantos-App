@@ -33,6 +33,7 @@ import com.pacosotelo.coro.modelos.Esquema;
 import com.pacosotelo.coro.tools.Constantes;
 import com.pacosotelo.coro.tools.EdgeToEdgeHelper;
 import com.pacosotelo.coro.tools.Transiciones;
+import com.pacosotelo.coro.tools.TransportadorTonos;
 import com.pacosotelo.coro.viewmodel.EsquemasViewModel;
 
 import java.util.HashMap;
@@ -130,7 +131,7 @@ public class ModCantoEsquemaActivity extends AppCompatActivity {
             comillas();
             return true;
         } else if (item.getItemId() == R.id.transportarTono) {
-            mostrarDialogoTransportar();
+            mostrarDialogoTransportarRapido();
             return true;
         }
         return super.onOptionsItemSelected(item);
@@ -235,6 +236,43 @@ public class ModCantoEsquemaActivity extends AppCompatActivity {
         }
 
         isHighlighting = false;
+    }
+
+    private void mostrarDialogoTransportarRapido() {
+        TransportadorTonos.mostrarDialogoRapido(this, new TransportadorTonos.Callback() {
+            @Override
+            public String getTonoActual() {
+                return canto != null ? canto.getTono() : null;
+            }
+
+            @Override
+            public void onBajarMedioTono() {
+                aplicarMedioTono(false);
+            }
+
+            @Override
+            public void onSubirMedioTono() {
+                aplicarMedioTono(true);
+            }
+
+            @Override
+            public void onAbrirAvanzado() {
+                mostrarDialogoTransportar();
+            }
+        });
+    }
+
+    private void aplicarMedioTono(boolean subir) {
+        if (etLetra == null || etLetra.getText() == null) return;
+        String letraActual = etLetra.getText().toString();
+        String nuevaLetra = TransportadorTonos.transponerTexto(letraActual, subir);
+        etLetra.setText(nuevaLetra);
+        resaltarSintaxis(etLetra.getText());
+
+        if (canto != null && canto.getTono() != null && !canto.getTono().trim().isEmpty()) {
+            String nuevoTono = TransportadorTonos.transponerTonoSimple(canto.getTono(), subir);
+            canto.setTono(nuevoTono);
+        }
     }
 
     private void mostrarDialogoTransportar() {

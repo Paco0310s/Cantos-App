@@ -44,6 +44,7 @@ import com.pacosotelo.coro.modelos.Canto;
 import com.pacosotelo.coro.tools.Constantes;
 import com.pacosotelo.coro.tools.EdgeToEdgeHelper;
 import com.pacosotelo.coro.tools.FechaHelper;
+import com.pacosotelo.coro.tools.TransportadorTonos;
 
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -191,7 +192,7 @@ public class NuevoCantoActivity extends AppCompatActivity {
                 break;
 
             case R.id.transportarTono:
-                mostrarDialogoTransportar();
+                mostrarDialogoTransportarRapido();
                 break;
         }
         return super.onOptionsItemSelected(item);
@@ -356,6 +357,49 @@ public class NuevoCantoActivity extends AppCompatActivity {
             overridePendingTransition(R.anim.right_in, R.anim.right_out);
         }
         finish();
+    }
+
+    private void mostrarDialogoTransportarRapido() {
+        TransportadorTonos.mostrarDialogoRapido(this, new TransportadorTonos.Callback() {
+            @Override
+            public String getTonoActual() {
+                if (etTono != null && etTono.getText() != null && !etTono.getText().toString().trim().isEmpty()) {
+                    return etTono.getText().toString().trim();
+                }
+                return canto != null ? canto.getTono() : null;
+            }
+
+            @Override
+            public void onBajarMedioTono() {
+                aplicarMedioTono(false);
+            }
+
+            @Override
+            public void onSubirMedioTono() {
+                aplicarMedioTono(true);
+            }
+
+            @Override
+            public void onAbrirAvanzado() {
+                mostrarDialogoTransportar();
+            }
+        });
+    }
+
+    private void aplicarMedioTono(boolean subir) {
+        if (etLetra == null || etLetra.getText() == null) return;
+        String letraActual = etLetra.getText().toString();
+        String nuevaLetra = TransportadorTonos.transponerTexto(letraActual, subir);
+        etLetra.setText(nuevaLetra);
+        resaltarSintaxis(etLetra.getText());
+
+        if (etTono != null && etTono.getText() != null && !etTono.getText().toString().trim().isEmpty()) {
+            String nuevoTono = TransportadorTonos.transponerTonoSimple(etTono.getText().toString(), subir);
+            etTono.setText(nuevoTono);
+            if (canto != null) {
+                canto.setTono(nuevoTono);
+            }
+        }
     }
 
     private void mostrarDialogoTransportar() {

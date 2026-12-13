@@ -4,8 +4,9 @@
 
     <item
         android:id="@+id/action_share_pdf"
-        android:icon="@drawable/outline_browse_24"
+        android:icon="@drawable/ic_share"
         android:title="Compartir PDF"
-        app:showAsAction="ifRoom" />
+        app:iconTint="@android:color/white"
+        app:showAsAction="always" />
 
 </menu>

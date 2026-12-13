@@ -109,7 +109,7 @@ public class ViewPDFActivity extends AppCompatActivity {
                             targetWidth = 1600;
                             targetHeight = Math.max(1, Math.round(targetHeight * ratio));
                         }
-                        Bitmap bitmap = Bitmap.createBitmap(targetWidth, targetHeight, Bitmap.Config.RGB_565);
+                        Bitmap bitmap = Bitmap.createBitmap(targetWidth, targetHeight, Bitmap.Config.ARGB_8888);
                         Canvas canvas = new Canvas(bitmap);
                         canvas.drawColor(Color.WHITE);
                         page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY);

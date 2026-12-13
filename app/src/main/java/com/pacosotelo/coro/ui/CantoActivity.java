@@ -3,13 +3,13 @@ package com.pacosotelo.coro.ui;
 import androidx.activity.OnBackPressedCallback;
 import androidx.annotation.NonNull;
 import androidx.appcompat.app.ActionBar;
+import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.appcompat.widget.Toolbar;
 import androidx.core.app.ActivityCompat;
 
 import android.Manifest;
 import android.annotation.SuppressLint;
-import android.app.AlertDialog;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.os.Build;
@@ -30,6 +30,7 @@ import android.widget.ScrollView;
 import android.widget.Spinner;
 import android.widget.TextView;
 import android.widget.Toast;
+import com.google.android.material.button.MaterialButton;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import android.text.Spannable;
 import android.text.SpannableString;
@@ -62,6 +63,7 @@ import com.pacosotelo.coro.tools.EdgeToEdgeHelper;
 import com.pacosotelo.coro.tools.FavoritosManager;
 import com.pacosotelo.coro.tools.Transiciones;
 import com.pacosotelo.coro.tools.TemplatePDF;
+import com.pacosotelo.coro.tools.TransportadorTonos;
 import com.pacosotelo.coro.modelos.Canto;
 import java.util.HashMap;
 import java.util.Map;
@@ -446,11 +448,9 @@ public class CantoActivity extends AppCompatActivity {
         } else if (itemId == R.id.quitarTonos) {
             quitarTonos(item);
         } else if (itemId == R.id.transportarTono) {
-            mostrarDialogoTransportar();
-        } else if (itemId == R.id.aumentarLetra) {
-            aumentarLetra();
-        } else if (itemId == R.id.disminuirLetra) {
-            disminuirLetra();
+            mostrarDialogoTransportarRapido();
+        } else if (itemId == R.id.tamanoLetra) {
+            mostrarDialogoTamanoLetra();
         }
         return super.onOptionsItemSelected(item);
     }
@@ -640,8 +640,22 @@ public class CantoActivity extends AppCompatActivity {
     private void crearPDF() {
         if (canto == null) return;
         final String nombre = canto.getNombre() != null ? canto.getNombre() : "Canto";
-        final String autor = canto.getAutor() != null ? canto.getAutor() : "";
-        final String texto = (eLetra != null && eLetra.getText() != null) ? eLetra.getText().toString() : "";
+        final String autor = canto.getAutor() != null ? canto.getAutor().trim() : "";
+        String tonoMostrar = "";
+        if (tvCantoTono != null && tvCantoTono.getVisibility() == View.VISIBLE && tvCantoTono.getText() != null) {
+            tonoMostrar = tvCantoTono.getText().toString().trim();
+        } else if (canto.getTono() != null && !canto.getTono().trim().isEmpty()) {
+            tonoMostrar = "Tono: " + canto.getTono().trim();
+        }
+        final String tono = tonoMostrar;
+        final String texto;
+        if (tonosQuitados) {
+            texto = (eLetra != null && eLetra.getText() != null) ? eLetra.getText().toString() : "";
+        } else if (letra != null) {
+            texto = letra;
+        } else {
+            texto = canto.getLetra() != null ? canto.getLetra() : "";
+        }
 
         pdfExecutor.execute(() -> {
             try {
@@ -656,7 +670,7 @@ public class CantoActivity extends AppCompatActivity {
                     return;
                 }
                 templatePDF.addMetaData(nombre, "Canto", "Coro");
-                templatePDF.addTitles(nombre, autor, "");
+                templatePDF.addTitles(nombre, autor, tono);
                 templatePDF.addParagraph(texto);
                 templatePDF.closeDocument();
                 runOnUiThread(() -> {
@@ -814,6 +828,37 @@ public class CantoActivity extends AppCompatActivity {
         builder.show();
     }
 
+    private void mostrarDialogoTamanoLetra() {
+        if (ValorTexto == 0) {
+            ValorTexto = tamLetra;
+        }
+
+        View dialogView = getLayoutInflater().inflate(R.layout.dialog_tamano_letra, null);
+        TextView tvEstado = dialogView.findViewById(R.id.tvEstadoTamanoLetra);
+        MaterialButton btnReducir = dialogView.findViewById(R.id.btnReducirLetra);
+        MaterialButton btnAumentar = dialogView.findViewById(R.id.btnAumentarLetra);
+
+        tvEstado.setText("Tamaño actual: " + ValorTexto + " sp");
+
+        AlertDialog dialog = new MaterialAlertDialogBuilder(this, R.style.CustomMaterialDialog)
+                .setTitle(R.string.tamano_letra)
+                .setView(dialogView)
+                .setPositiveButton(R.string.listo, (d, which) -> d.dismiss())
+                .create();
+
+        btnReducir.setOnClickListener(v -> {
+            disminuirLetra();
+            tvEstado.setText("Tamaño actual: " + ValorTexto + " sp");
+        });
+
+        btnAumentar.setOnClickListener(v -> {
+            aumentarLetra();
+            tvEstado.setText("Tamaño actual: " + ValorTexto + " sp");
+        });
+
+        dialog.show();
+    }
+
     private void aumentarLetra() {
         if (ValorTexto == 0){
             ValorTexto = tamLetra;
@@ -868,6 +913,57 @@ public class CantoActivity extends AppCompatActivity {
     }
 
 
+
+    private void mostrarDialogoTransportarRapido() {
+        TransportadorTonos.mostrarDialogoRapido(this, new TransportadorTonos.Callback() {
+            @Override
+            public String getTonoActual() {
+                return canto != null ? canto.getTono() : null;
+            }
+
+            @Override
+            public void onBajarMedioTono() {
+                aplicarMedioTono(false);
+            }
+
+            @Override
+            public void onSubirMedioTono() {
+                aplicarMedioTono(true);
+            }
+
+            @Override
+            public void onAbrirAvanzado() {
+                mostrarDialogoTransportar();
+            }
+        });
+    }
+
+    private void aplicarMedioTono(boolean subir) {
+        if (tonosQuitados) {
+            tonosQuitados = false;
+            if (canto != null && canto.getLetra() != null) {
+                letra = canto.getLetra();
+            }
+        }
+        if (letra == null && canto != null) {
+            letra = canto.getLetra();
+        }
+        if (letra == null) return;
+
+        letra = TransportadorTonos.transponerTexto(letra, subir);
+        if (canto != null) {
+            canto.setLetra(letra);
+            if (canto.getTono() != null && !canto.getTono().trim().isEmpty()) {
+                String nuevoTono = TransportadorTonos.transponerTonoSimple(canto.getTono(), subir);
+                canto.setTono(nuevoTono);
+                if (tvCantoTono != null) {
+                    tvCantoTono.setVisibility(View.VISIBLE);
+                    tvCantoTono.setText("Tono transpuesto: " + nuevoTono);
+                }
+            }
+        }
+        mostrarLetraFormateada();
+    }
 
     private void mostrarDialogoTransportar() {
         String[] tonosDisponibles = {"DO", "DO#", "RE", "MIb", "MI", "FA", "FA#", "SOL", "SOL#", "LA", "SIb", "SI"};

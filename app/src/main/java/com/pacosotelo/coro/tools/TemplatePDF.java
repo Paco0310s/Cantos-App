@@ -9,6 +9,7 @@ import android.util.Log;
 import android.widget.Toast;
 
 import com.itextpdf.text.BaseColor;
+import com.itextpdf.text.Chunk;
 import com.itextpdf.text.Document;
 import com.itextpdf.text.DocumentException;
 import com.itextpdf.text.Element;
@@ -20,16 +21,27 @@ import com.itextpdf.text.Phrase;
 import com.itextpdf.text.pdf.PdfPCell;
 import com.itextpdf.text.pdf.PdfPTable;
 import com.itextpdf.text.pdf.PdfWriter;
+import com.itextpdf.text.pdf.draw.LineSeparator;
 import com.pacosotelo.coro.ui.ViewPDFActivity;
 
 import java.io.File;
 import java.io.FileOutputStream;
 import java.util.ArrayList;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 public class TemplatePDF {
-    private static final Pattern PATTERN_DIRECTIVE = Pattern.compile("(?i).*(INTRO|CORO|ESTROFA|PUENTE|FINAL).*");
-    private static final Font fDirective = new Font(Font.FontFamily.TIMES_ROMAN, 12, Font.BOLDITALIC, BaseColor.BLUE);
+    private static final Pattern PATTERN_CHORD = Pattern.compile("'([^']+)'");
+    private static final Pattern PATTERN_DIRECTIVE = Pattern.compile("\\b(INTRO|CORO|ESTROFA|PUENTE|OUTRO|FINAL|SOLO|INTERLUDIO|VIOLIN|VIOLÍN|GUITARRA|MANDOLINA|FLAUTA|PIANO|TROMPETA|TONO|TONOS|BIS|\\d+\\s*VECES|\\d+X)\\b|[\\[\\(][^\\]\\)]+[\\]\\)]");
+
+    private static final BaseColor COLOR_TITLE = new BaseColor(17, 17, 17);
+    private static final BaseColor COLOR_TEXT = new BaseColor(28, 28, 36);
+    private static final BaseColor COLOR_SUBTITLE = new BaseColor(95, 99, 104);
+    private static final BaseColor COLOR_CHORD = new BaseColor(216, 27, 96);
+    private static final BaseColor COLOR_DIRECTIVE = new BaseColor(230, 74, 25);
+    private static final BaseColor COLOR_DIVIDER = new BaseColor(218, 222, 232);
+
+    private static final Font fDirective = new Font(Font.FontFamily.HELVETICA, 12f, Font.BOLDITALIC, COLOR_DIRECTIVE);
 
     private File folder;
     private Context contexto;
@@ -37,10 +49,11 @@ public class TemplatePDF {
     private Document document;
     private PdfWriter pdfWriter;
     private Paragraph paragraph;
-    private Font fTitle = new Font(Font.FontFamily.TIMES_ROMAN, 20, Font.BOLD, BaseColor.RED);
-    private Font fSubtitle = new Font(Font.FontFamily.TIMES_ROMAN, 18, Font.BOLD);
-    private Font fText = new Font(Font.FontFamily.TIMES_ROMAN, 12, Font.BOLD);
-    private Font fHighText = new Font(Font.FontFamily.TIMES_ROMAN, 12, Font.BOLD, BaseColor.RED);
+    private final Font fTitle = new Font(Font.FontFamily.HELVETICA, 24f, Font.BOLD, COLOR_TITLE);
+    private final Font fSubtitle = new Font(Font.FontFamily.HELVETICA, 11.5f, Font.NORMAL, COLOR_SUBTITLE);
+    private final Font fToneMeta = new Font(Font.FontFamily.HELVETICA, 11.5f, Font.BOLD, COLOR_CHORD);
+    private final Font fText = new Font(Font.FontFamily.HELVETICA, 13f, Font.NORMAL, COLOR_TEXT);
+    private final Font fChord = new Font(Font.FontFamily.HELVETICA, 13f, Font.BOLD, COLOR_CHORD);
 
     public TemplatePDF(Context contexto) {
         this.contexto = contexto;
@@ -50,7 +63,7 @@ public class TemplatePDF {
         createFile(nombre);
 
         try {
-            document = new Document(PageSize.A4);
+            document = new Document(PageSize.A4, 48, 48, 46, 46);
             pdfWriter = PdfWriter.getInstance(document, new FileOutputStream(pdfFile));
             document.open();
             return true;
@@ -96,57 +109,145 @@ public class TemplatePDF {
             paragraph.setSpacingAfter(20);
             document.add(paragraph);
         } catch (DocumentException e) {
-            Log.e("addTitles",e.toString());
+            Log.e("addTitles", e.toString());
         }
     }
 
-    public void addTitles(String title, String subTitle, String date) {
+    public void addTitles(String title, String subTitle, String tono) {
         if (document == null || !document.isOpen()) return;
         try {
-            paragraph = new Paragraph();
-            addChildP(new Paragraph(title != null ? title : "", fTitle));
-            addChildP(new Paragraph(subTitle != null ? subTitle : "", fSubtitle));
-            addChildP(new Paragraph("Generado: " + (date != null ? date : ""), fHighText));
-            paragraph.setSpacingAfter(30);
-            document.add(paragraph);
+            String safeTitle = (title != null && !title.trim().isEmpty()) ? title.trim() : "Canto";
+            String autor = subTitle != null ? subTitle.trim() : "";
+            String tonoText = tono != null ? tono.trim() : "";
+
+            Paragraph pTitle = new Paragraph(safeTitle, fTitle);
+            pTitle.setAlignment(Element.ALIGN_LEFT);
+            pTitle.setLeading(28f);
+
+            if (!autor.isEmpty() || !tonoText.isEmpty()) {
+                pTitle.setSpacingAfter(6f);
+                document.add(pTitle);
+
+                Paragraph pMeta = new Paragraph();
+                pMeta.setAlignment(Element.ALIGN_LEFT);
+                pMeta.setLeading(16f);
+                pMeta.setSpacingAfter(10f);
+
+                if (!autor.isEmpty()) {
+                    pMeta.add(new Chunk("Autor: " + autor, fSubtitle));
+                }
+                if (!autor.isEmpty() && !tonoText.isEmpty()) {
+                    pMeta.add(new Chunk("   \u2022   ", fSubtitle));
+                }
+                if (!tonoText.isEmpty()) {
+                    int colonIdx = tonoText.indexOf(':');
+                    if (colonIdx >= 0 && colonIdx + 1 < tonoText.length()) {
+                        String label = tonoText.substring(0, colonIdx + 1) + " ";
+                        String value = tonoText.substring(colonIdx + 1).trim();
+                        pMeta.add(new Chunk(label, fSubtitle));
+                        pMeta.add(new Chunk(value, fToneMeta));
+                    } else {
+                        pMeta.add(new Chunk("Tono: ", fSubtitle));
+                        pMeta.add(new Chunk(tonoText, fToneMeta));
+                    }
+                }
+                document.add(pMeta);
+            } else {
+                pTitle.setSpacingAfter(10f);
+                document.add(pTitle);
+            }
+
+            LineSeparator divider = new LineSeparator(0.8f, 100f, COLOR_DIVIDER, Element.ALIGN_LEFT, -2f);
+            Paragraph pDivider = new Paragraph();
+            pDivider.add(new Chunk(divider));
+            pDivider.setSpacingAfter(14f);
+            document.add(pDivider);
         } catch (DocumentException e) {
-            Log.e("addTitles",e.toString());
+            Log.e("addTitles", e.toString());
         }
     }
 
     private void addChildP(Paragraph childParagraph) {
-        childParagraph.setAlignment(Element.ALIGN_CENTER);
+        childParagraph.setAlignment(Element.ALIGN_LEFT);
         paragraph.add(childParagraph);
     }
 
     public void addParagraph(String text) {
         if (document == null || !document.isOpen() || text == null) return;
         try {
-            paragraph = new Paragraph();
-            paragraph.setSpacingAfter(5);
-            paragraph.setSpacingBefore(5);
-
-            String[] lines = text.split("\n");
+            String[] lines = text.split("\\r?\\n", -1);
             for (String line : lines) {
+                if (line.trim().isEmpty()) {
+                    Paragraph spacer = new Paragraph("\u00A0", fText);
+                    spacer.setLeading(12f);
+                    document.add(spacer);
+                    continue;
+                }
+
                 Paragraph lineP = new Paragraph();
                 lineP.setAlignment(Element.ALIGN_LEFT);
+                lineP.setLeading(18.5f);
 
-                String[] words = line.split("(?<= )|(?= )");
-                for (String word : words) {
-                    if (word.startsWith("'") && word.endsWith("'")) {
-                        lineP.add(new Phrase(word, fHighText));
-                    } else if (PATTERN_DIRECTIVE.matcher(word).matches()) {
-                        lineP.add(new Phrase(word, fDirective));
-                    } else {
-                        lineP.add(new Phrase(word, fText));
+                Matcher chordMatcher = PATTERN_CHORD.matcher(line);
+                int lastIndex = 0;
+                while (chordMatcher.find()) {
+                    if (chordMatcher.start() > lastIndex) {
+                        String segment = line.substring(lastIndex, chordMatcher.start());
+                        appendTextWithDirectives(lineP, segment, lastIndex == 0);
                     }
+                    String chord = chordMatcher.group(1);
+                    if (chord != null && !chord.isEmpty()) {
+                        lineP.add(new Chunk(chord, fChord));
+                    }
+                    lastIndex = chordMatcher.end();
                 }
-                paragraph.add(lineP);
+
+                if (lastIndex < line.length()) {
+                    appendTextWithDirectives(lineP, line.substring(lastIndex), lastIndex == 0);
+                }
+
+                document.add(lineP);
             }
-            document.add(paragraph);
         } catch (DocumentException e) {
             Log.e("addParagraph", e.toString());
         }
+    }
+
+    private void appendTextWithDirectives(Paragraph target, String segment, boolean atLineStart) {
+        if (segment == null || segment.isEmpty()) return;
+
+        Matcher directiveMatcher = PATTERN_DIRECTIVE.matcher(segment);
+        int lastIndex = 0;
+        while (directiveMatcher.find()) {
+            if (directiveMatcher.start() > lastIndex) {
+                String plain = segment.substring(lastIndex, directiveMatcher.start());
+                target.add(new Chunk(preserveSpacing(plain, atLineStart && lastIndex == 0), fText));
+            }
+            String directive = directiveMatcher.group();
+            target.add(new Chunk(preserveSpacing(directive, atLineStart && directiveMatcher.start() == 0), fDirective));
+            lastIndex = directiveMatcher.end();
+        }
+
+        if (lastIndex < segment.length()) {
+            String tail = segment.substring(lastIndex);
+            target.add(new Chunk(preserveSpacing(tail, atLineStart && lastIndex == 0), fText));
+        }
+    }
+
+    private String preserveSpacing(String text, boolean atLineStart) {
+        if (text == null || text.isEmpty()) return "";
+        String result = text.replaceAll("(?<= ) ", "\u00A0");
+        if (atLineStart && result.startsWith(" ")) {
+            int i = 0;
+            StringBuilder sb = new StringBuilder(result.length());
+            while (i < result.length() && result.charAt(i) == ' ') {
+                sb.append('\u00A0');
+                i++;
+            }
+            sb.append(result.substring(i));
+            return sb.toString();
+        }
+        return result;
     }
 
     public void createTable(String[] header, ArrayList<String[]> clients) {
