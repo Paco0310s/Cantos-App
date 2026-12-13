@@ -34,7 +34,7 @@ public class CantosRepository {
     }
 
     public Query getAllCantosQuery() {
-        return cantosRef.orderByChild("nombre");
+        return cantosRef;
     }
 
     public void removeListener(Query query, ValueEventListener listener) {

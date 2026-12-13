@@ -36,7 +36,6 @@ public class AdaptadorEsquemas extends RecyclerView.Adapter<AdaptadorEsquemas.Vi
     private final Context contexto;
     private List<Esquema> listaEsquemas;
     private Map<String, Canto> mapaCantosGlobales; // Búsqueda O(1)
-    private final RecyclerView.RecycledViewPool viewPool = new RecyclerView.RecycledViewPool();
 
     public AdaptadorEsquemas(List<Esquema> listaEsquemas, Context contexto, CantosViewModel cantosViewModel) {
         this.mInflater = LayoutInflater.from(contexto);
@@ -142,7 +141,6 @@ public class AdaptadorEsquemas extends RecyclerView.Adapter<AdaptadorEsquemas.Vi
             btnDuplicarEsquema = itemView.findViewById(R.id.btnDuplicarEsquema);
             listaCantosEsquema = itemView.findViewById(R.id.lvCantosEsquema);
             listaCantosEsquema.setLayoutManager(new LinearLayoutManager(contexto));
-            listaCantosEsquema.setRecycledViewPool(viewPool);
             cvEsquema = itemView.findViewById(R.id.cvEsquema);
             rlEsquema = itemView.findViewById(R.id.itemEsquema);
 

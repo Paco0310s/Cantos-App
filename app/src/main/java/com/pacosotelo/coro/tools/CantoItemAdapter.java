@@ -37,7 +37,13 @@ public class CantoItemAdapter extends RecyclerView.Adapter<CantoItemAdapter.View
     @Override
     public void onBindViewHolder(@NonNull ViewHolder holder, int position) {
         Canto canto = cantos.get(position);
-        holder.textView.setText(canto.getNombre());
+        holder.textView.setText(canto != null && canto.getNombre() != null ? canto.getNombre() : "");
+        holder.itemView.setOnClickListener(v -> {
+            int pos = holder.getBindingAdapterPosition();
+            if (pos != RecyclerView.NO_POSITION && pos >= 0 && pos < cantos.size() && listener != null) {
+                listener.onCantoClick(cantos.get(pos), pos);
+            }
+        });
     }
 
     @Override
@@ -45,18 +51,12 @@ public class CantoItemAdapter extends RecyclerView.Adapter<CantoItemAdapter.View
         return cantos != null ? cantos.size() : 0;
     }
 
-    public class ViewHolder extends RecyclerView.ViewHolder {
+    public static class ViewHolder extends RecyclerView.ViewHolder {
         TextView textView;
 
         public ViewHolder(@NonNull View itemView) {
             super(itemView);
             textView = itemView.findViewById(R.id.textView);
-            itemView.setOnClickListener(v -> {
-                int pos = getBindingAdapterPosition();
-                if (pos != RecyclerView.NO_POSITION && listener != null && cantos != null) {
-                    listener.onCantoClick(cantos.get(pos), pos);
-                }
-            });
         }
     }
 }

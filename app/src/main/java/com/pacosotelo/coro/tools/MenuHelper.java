@@ -44,6 +44,8 @@ public class MenuHelper {
     public static void cerrarSesion(Activity activity) {
         if (activity == null) return;
         FirebaseAuth.getInstance().signOut();
+        Constantes.usuario = null;
+        Constantes.GRUPO_SELECCIONADO = "";
         Intent intent = new Intent(activity, LoginActivity.class);
         activity.startActivity(intent);
         Transiciones.fade(activity);
