@@ -17,7 +17,6 @@ import android.view.MenuInflater;
 import android.view.MenuItem;
 import android.view.View;
 import android.view.ViewGroup;
-import android.widget.ProgressBar;
 import android.widget.TextView;
 
 import androidx.annotation.NonNull;
@@ -25,6 +24,8 @@ import androidx.appcompat.widget.SearchView;
 import androidx.fragment.app.Fragment;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
+
+import com.facebook.shimmer.ShimmerFrameLayout;
 
 import com.google.android.material.button.MaterialButton;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
@@ -56,7 +57,7 @@ public class ListaTodosCantosFragment extends Fragment {
 
     private RecyclerView lista;
     private AdaptadorCantos adapter;
-    private ProgressBar progressBar;
+    private ShimmerFrameLayout shimmerTodosCantos;
     private View containerSinInternet;
     private View containerInstruccion;
     private View containerSinResultados;
@@ -85,7 +86,7 @@ public class ListaTodosCantosFragment extends Fragment {
         View root = inflater.inflate(R.layout.fragment_lista_todos_cantos, container, false);
 
         lista = root.findViewById(R.id.listaTodosCantos);
-        progressBar = root.findViewById(R.id.pbTodosCantos);
+        shimmerTodosCantos = root.findViewById(R.id.shimmerTodosCantos);
         containerSinInternet = root.findViewById(R.id.containerSinInternet);
         containerInstruccion = root.findViewById(R.id.containerInstruccion);
         containerSinResultados = root.findViewById(R.id.containerSinResultados);
@@ -113,6 +114,7 @@ public class ListaTodosCantosFragment extends Fragment {
     @Override
     public void onDestroyView() {
         super.onDestroyView();
+        mostrarCargando(false);
         if (pendingSearchRunnable != null) {
             searchHandler.removeCallbacks(pendingSearchRunnable);
             pendingSearchRunnable = null;
@@ -164,21 +166,26 @@ public class ListaTodosCantosFragment extends Fragment {
             return;
         }
 
-        if (containerSinInternet != null) containerSinInternet.setVisibility(View.GONE);
-        progressBar.setVisibility(View.VISIBLE);
+        mostrarCargando(true);
         pendingDialogType = tipo;
 
         CantosPublicosClient.obtenerFiltros(new CantosPublicosClient.Callback<CantosPublicosClient.FiltrosResult>() {
             @Override
             public void onSuccess(CantosPublicosClient.FiltrosResult result) {
                 if (!isAdded() || getContext() == null) return;
-                progressBar.setVisibility(View.GONE);
+                mostrarCargando(false);
 
                 filtrosMomentos.clear();
                 filtrosMomentos.addAll(result.momentos);
                 filtrosTiempos.clear();
                 filtrosTiempos.addAll(result.tiempos);
                 filtrosCargados = true;
+
+                boolean hasLiturgicalFilter = (momentoSeleccionado != null) || (tiempoSeleccionado != null);
+                String trimmed = ultimaBusqueda != null ? ultimaBusqueda.trim() : "";
+                if (listaCantos.isEmpty() && !hasLiturgicalFilter && trimmed.length() < 3 && containerInstruccion != null) {
+                    containerInstruccion.setVisibility(View.VISIBLE);
+                }
 
                 int typeToOpen = pendingDialogType;
                 pendingDialogType = FILTER_NONE;
@@ -290,10 +297,7 @@ public class ListaTodosCantosFragment extends Fragment {
         }
 
         final int reqId = ++currentSearchRequestId;
-        progressBar.setVisibility(View.VISIBLE);
-        if (containerSinInternet != null) containerSinInternet.setVisibility(View.GONE);
-        if (containerInstruccion != null) containerInstruccion.setVisibility(View.GONE);
-        if (containerSinResultados != null) containerSinResultados.setVisibility(View.GONE);
+        mostrarCargando(true);
 
         String queryParam = trimmed.isEmpty() ? null : trimmed;
         CantosPublicosClient.buscar(queryParam, momentoSeleccionado, tiempoSeleccionado,
@@ -302,7 +306,7 @@ public class ListaTodosCantosFragment extends Fragment {
                     public void onSuccess(CantosPublicosClient.BusquedaResult result) {
                         if (!isAdded() || reqId != currentSearchRequestId) return;
 
-                        progressBar.setVisibility(View.GONE);
+                        mostrarCargando(false);
                         if (containerSinInternet != null) containerSinInternet.setVisibility(View.GONE);
                         if (containerInstruccion != null) containerInstruccion.setVisibility(View.GONE);
 
@@ -343,9 +347,26 @@ public class ListaTodosCantosFragment extends Fragment {
                 });
     }
 
+    private void mostrarCargando(boolean cargando) {
+        if (shimmerTodosCantos == null) return;
+        if (cargando) {
+            shimmerTodosCantos.setVisibility(View.VISIBLE);
+            shimmerTodosCantos.startShimmer();
+            if (lista != null) lista.setVisibility(View.INVISIBLE);
+            if (tvResumenFiltros != null) tvResumenFiltros.setVisibility(View.GONE);
+            if (containerInstruccion != null) containerInstruccion.setVisibility(View.GONE);
+            if (containerSinResultados != null) containerSinResultados.setVisibility(View.GONE);
+            if (containerSinInternet != null) containerSinInternet.setVisibility(View.GONE);
+        } else {
+            shimmerTodosCantos.stopShimmer();
+            shimmerTodosCantos.setVisibility(View.GONE);
+            if (lista != null) lista.setVisibility(View.VISIBLE);
+        }
+    }
+
     private void mostrarEstadoInstruccion() {
         currentSearchRequestId++;
-        if (progressBar != null) progressBar.setVisibility(View.GONE);
+        mostrarCargando(false);
         listaCantos.clear();
         if (adapter != null) adapter.actualizarLista(listaCantos);
         if (containerInstruccion != null) containerInstruccion.setVisibility(View.VISIBLE);
@@ -356,7 +377,7 @@ public class ListaTodosCantosFragment extends Fragment {
 
     private void mostrarEstadoSinInternet() {
         currentSearchRequestId++;
-        if (progressBar != null) progressBar.setVisibility(View.GONE);
+        mostrarCargando(false);
         listaCantos.clear();
         if (adapter != null) adapter.actualizarLista(listaCantos);
         if (containerSinInternet != null) containerSinInternet.setVisibility(View.VISIBLE);
