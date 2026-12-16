@@ -157,6 +157,37 @@ public class GruposViewModel extends ViewModel {
                 @Override
                 public void onDataChange(@NonNull DataSnapshot snapshot) {
                     if (snapshot.exists()) {
+                        Usuario currentUsuario = usuarioLiveData.getValue();
+                        String myUid = currentUsuario != null ? currentUsuario.getUid() : null;
+                        if (myUid != null && snapshot.child("expulsados").hasChild(myUid)) {
+                            ArrayList<String> nuevosGrupos = currentUsuario.getGrupos() != null
+                                    ? new ArrayList<>(currentUsuario.getGrupos())
+                                    : new ArrayList<>();
+                            boolean changed = nuevosGrupos.remove(gUuid);
+                            String nuevoGrupoActual = currentUsuario.getGrupoActual();
+                            if (gUuid.equals(nuevoGrupoActual) || (!nuevosGrupos.isEmpty() && (nuevoGrupoActual == null || !nuevosGrupos.contains(nuevoGrupoActual)))) {
+                                nuevoGrupoActual = nuevosGrupos.isEmpty() ? "" : nuevosGrupos.get(0);
+                                changed = true;
+                            } else if (nuevosGrupos.isEmpty() && nuevoGrupoActual != null && !nuevoGrupoActual.isEmpty()) {
+                                nuevoGrupoActual = "";
+                                changed = true;
+                            }
+                            if (changed) {
+                                currentUsuario.setGrupos(nuevosGrupos);
+                                currentUsuario.setGrupoActual(nuevoGrupoActual);
+                                Map<String, Object> updates = new HashMap<>();
+                                updates.put("grupos", nuevosGrupos);
+                                updates.put("grupoActual", nuevoGrupoActual);
+                                gruposRepository.updateUsuarioCampos(myUid, updates);
+                                FirebaseMessaging.getInstance().unsubscribeFromTopic("grupo_" + gUuid);
+                            }
+                            gruposMap.remove(gUuid);
+                            List<Grupo> lista = new ArrayList<>(gruposMap.values());
+                            sortGrupos(lista);
+                            gruposLiveData.setValue(lista);
+                            return;
+                        }
+
                         Grupo g = snapshot.getValue(Grupo.class);
                         if (g != null) {
                             if (g.getUuid() == null || g.getUuid().isEmpty()) {
@@ -303,6 +334,7 @@ public class GruposViewModel extends ViewModel {
 
                         gruposRepository.updateUsuarioCampos(usuario.getUid(), updates).addOnCompleteListener(updateTask -> {
                             if (updateTask.isSuccessful()) {
+                                gruposRepository.removeExpulsadoFromGrupo(finalGrupoEncontrado.getUuid(), usuario.getUid());
                                 gruposRepository.addMiembroToGrupo(finalGrupoEncontrado.getUuid(), usuario.getUid())
                                     .addOnCompleteListener(memberTask -> {
                                         isLoading.setValue(false);

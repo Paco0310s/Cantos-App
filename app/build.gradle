@@ -13,8 +13,8 @@ android {
         applicationId "com.pacosotelo.coro"
         minSdk 24
         targetSdk 36
-        versionCode 24
-        versionName "6.6.0 Armonía"
+        versionCode 25
+        versionName "6.6.1 Armonía"
 
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
     }

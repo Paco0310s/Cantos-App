@@ -25,6 +25,7 @@ import com.google.firebase.database.DatabaseError;
 import com.google.firebase.database.DatabaseReference;
 import com.google.firebase.database.FirebaseDatabase;
 import com.google.firebase.database.ValueEventListener;
+import com.google.firebase.messaging.FirebaseMessaging;
 import com.pacosotelo.coro.R;
 import com.pacosotelo.coro.modelos.Grupo;
 import com.pacosotelo.coro.modelos.Usuario;
@@ -146,7 +147,7 @@ public class MiembrosGrupoActivity extends AppCompatActivity {
                 .child(grupo.getUuid())
                 .child("admins");
 
-        if (grupo.getAdmin_id() != null) {
+        if (grupo.getAdmin_id() != null && currentUser != null && currentUser.getUid().equals(grupo.getAdmin_id())) {
             grupoAdminsRef.child(grupo.getAdmin_id()).setValue(true);
         }
 
@@ -196,7 +197,7 @@ public class MiembrosGrupoActivity extends AppCompatActivity {
                 .child(grupo.getUuid())
                 .child("miembros");
 
-        if (grupo.getAdmin_id() != null) {
+        if (grupo.getAdmin_id() != null && currentUser != null && currentUser.getUid().equals(grupo.getAdmin_id())) {
             grupoMiembrosRef.child(grupo.getAdmin_id()).setValue(true);
         }
         if (currentUser != null) {
@@ -320,32 +321,35 @@ public class MiembrosGrupoActivity extends AppCompatActivity {
     }
 
     private void expulsarMiembro(Usuario miembro) {
+        if (miembro == null || miembro.getUid() == null) return;
+        final boolean esAutoSalida = currentUser != null && miembro.getUid().equals(currentUser.getUid());
+
         MaterialAlertDialogBuilder builder = new MaterialAlertDialogBuilder(this, R.style.CustomMaterialDialog);
-        builder.setTitle("Expulsar miembro");
-        builder.setMessage("¿Estás seguro de que quieres expulsar a " + miembro.getNombre() + " del grupo?");
-        builder.setPositiveButton("Expulsar", (dialog, which) -> {
+        builder.setTitle(esAutoSalida ? "Salir del grupo" : "Expulsar miembro");
+        builder.setMessage(esAutoSalida
+                ? "¿Estás seguro de que quieres salir de este grupo?"
+                : "¿Estás seguro de que quieres expulsar a " + miembro.getNombre() + " del grupo?");
+        builder.setPositiveButton(esAutoSalida ? "Salir" : "Expulsar", (dialog, which) -> {
             pbMiembros.setVisibility(View.VISIBLE);
-            
-            ArrayList<String> gruposDelUsuario = miembro.getGrupos();
-            if (gruposDelUsuario != null) {
+
+            DatabaseReference grupoRef = FirebaseDatabase.getInstance()
+                    .getReference("grupos")
+                    .child(grupo.getUuid());
+
+            grupoRef.child("admins").child(miembro.getUid()).removeValue();
+
+            if (esAutoSalida) {
+                grupoRef.child("miembros").child(miembro.getUid()).removeValue();
+
+                ArrayList<String> gruposDelUsuario = miembro.getGrupos() != null
+                        ? new ArrayList<>(miembro.getGrupos())
+                        : new ArrayList<>();
                 gruposDelUsuario.remove(grupo.getUuid());
                 miembro.setGrupos(gruposDelUsuario);
-                
+
                 if (grupo.getUuid().equals(miembro.getGrupoActual())) {
                     miembro.setGrupoActual(gruposDelUsuario.isEmpty() ? "" : gruposDelUsuario.get(0));
                 }
-
-                FirebaseDatabase.getInstance().getReference("grupos")
-                        .child(grupo.getUuid())
-                        .child("miembros")
-                        .child(miembro.getUid())
-                        .removeValue();
-
-                FirebaseDatabase.getInstance().getReference("grupos")
-                        .child(grupo.getUuid())
-                        .child("admins")
-                        .child(miembro.getUid())
-                        .removeValue();
 
                 Map<String, Object> updates = new HashMap<>();
                 updates.put("grupos", gruposDelUsuario);
@@ -353,16 +357,26 @@ public class MiembrosGrupoActivity extends AppCompatActivity {
 
                 FirebaseDatabase.getInstance().getReference("usuarios").child(miembro.getUid()).updateChildren(updates)
                         .addOnSuccessListener(aVoid -> {
-                            Toast.makeText(this, miembro.getNombre() + " removido del grupo", Toast.LENGTH_SHORT).show();
-                            if (currentUser != null && miembro.getUid().equals(currentUser.getUid())) {
-                                Constantes.usuario = miembro;
-                                Constantes.GRUPO_SELECCIONADO = miembro.getGrupoActual();
-                                regresar();
-                            }
+                            FirebaseMessaging.getInstance().unsubscribeFromTopic("grupo_" + grupo.getUuid());
+                            Constantes.usuario = miembro;
+                            Constantes.GRUPO_SELECCIONADO = miembro.getGrupoActual();
+                            Toast.makeText(this, "Saliste del grupo", Toast.LENGTH_SHORT).show();
+                            regresar();
                         })
                         .addOnFailureListener(e -> {
                             pbMiembros.setVisibility(View.GONE);
-                            Toast.makeText(this, "Error al expulsar", Toast.LENGTH_SHORT).show();
+                            Toast.makeText(this, "Error al salir del grupo", Toast.LENGTH_SHORT).show();
+                        });
+            } else {
+                grupoRef.child("expulsados").child(miembro.getUid()).setValue(true);
+                grupoRef.child("miembros").child(miembro.getUid()).removeValue()
+                        .addOnSuccessListener(aVoid -> {
+                            pbMiembros.setVisibility(View.GONE);
+                            Toast.makeText(this, miembro.getNombre() + " fue expulsado del grupo", Toast.LENGTH_SHORT).show();
+                        })
+                        .addOnFailureListener(e -> {
+                            pbMiembros.setVisibility(View.GONE);
+                            Toast.makeText(this, "Error al expulsar: " + e.getMessage(), Toast.LENGTH_SHORT).show();
                         });
             }
         });

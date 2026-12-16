@@ -73,6 +73,10 @@ public class GruposRepository {
         return gruposRef.child(grupoUuid).child("admins").child(userUid).removeValue();
     }
 
+    public Task<Void> removeExpulsadoFromGrupo(String grupoUuid, String userUid) {
+        return gruposRef.child(grupoUuid).child("expulsados").child(userUid).removeValue();
+    }
+
     public Task<DataSnapshot> getUsuario(String uid) {
         return usuariosRef.child(uid).get();
     }

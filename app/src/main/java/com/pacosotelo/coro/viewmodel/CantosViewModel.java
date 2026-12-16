@@ -35,6 +35,8 @@ public class CantosViewModel extends ViewModel {
     private String lastGrupoId = "";
     private Query activeCantosQuery;
     private ValueEventListener activeCantosListener;
+    private Query activeTodosQuery;
+    private ValueEventListener activeTodosListener;
 
     public CantosViewModel() {
         cantosRepository = new CantosRepository();
@@ -144,12 +146,27 @@ public class CantosViewModel extends ViewModel {
     }
 
     public void loadAllCantos() {
-        isLoading.setValue(true);
-        cantosRepository.getAllCantos().addOnCompleteListener(task -> {
-            isLoading.setValue(false);
-            if (task.isSuccessful() && task.getResult() != null) {
+        startListeningAllCantos();
+    }
+
+    public void startListeningAllCantos() {
+        if (activeTodosListener != null) {
+            return;
+        }
+
+        errorMessage.setValue(null);
+        if (todosCantosLiveData.getValue() == null || todosCantosLiveData.getValue().isEmpty()) {
+            isLoading.setValue(true);
+        }
+
+        activeTodosQuery = cantosRepository.getAllCantosQuery();
+        activeTodosListener = new ValueEventListener() {
+            @Override
+            public void onDataChange(@NonNull DataSnapshot snapshot) {
+                isLoading.setValue(false);
+                errorMessage.setValue(null);
                 List<Canto> lista = new ArrayList<>();
-                for (DataSnapshot objSnap : task.getResult().getChildren()) {
+                for (DataSnapshot objSnap : snapshot.getChildren()) {
                     if (objSnap != null) {
                         try {
                             Canto c = objSnap.getValue(Canto.class);
@@ -166,11 +183,26 @@ public class CantosViewModel extends ViewModel {
                 }
                 sortCantos(lista);
                 todosCantosLiveData.setValue(lista);
-            } else {
-                Log.e("CantosViewModel", "Error al cargar todos los cantos", task.getException());
+            }
+
+            @Override
+            public void onCancelled(@NonNull DatabaseError error) {
+                isLoading.setValue(false);
+                stopListeningAllCantos();
+                Log.e("CantosViewModel", "Error al cargar todos los cantos: " + error.getMessage());
                 errorMessage.setValue("Error al cargar todos los cantos");
             }
-        });
+        };
+
+        activeTodosQuery.addValueEventListener(activeTodosListener);
+    }
+
+    public void stopListeningAllCantos() {
+        if (activeTodosQuery != null && activeTodosListener != null) {
+            cantosRepository.removeListener(activeTodosQuery, activeTodosListener);
+            activeTodosQuery = null;
+            activeTodosListener = null;
+        }
     }
 
     public void loadMomentosYTiempos() {
@@ -216,7 +248,23 @@ public class CantosViewModel extends ViewModel {
 
     public void deleteCanto(String cantoId) {
         isLoading.setValue(true);
-        cantosRepository.deleteCanto(cantoId);
+        cantosRepository.deleteCanto(cantoId)
+                .addOnFailureListener(e -> errorMessage.setValue(
+                        "No se pudo eliminar el canto en el servidor: " + e.getMessage()));
+        // Operación optimista (offline-first)
+        isLoading.setValue(false);
+        deleteSuccess.setValue(true);
+    }
+
+    public void deleteCanto(Canto canto, String eliminadoPorUid) {
+        if (canto == null || canto.getId() == null || canto.getId().trim().isEmpty()) {
+            errorMessage.setValue("Canto inválido para eliminar");
+            return;
+        }
+        isLoading.setValue(true);
+        cantosRepository.deleteCantoConRespaldo(canto, eliminadoPorUid)
+                .addOnFailureListener(e -> errorMessage.setValue(
+                        "No se pudo eliminar el canto en el servidor: " + e.getMessage()));
         // Operación optimista (offline-first)
         isLoading.setValue(false);
         deleteSuccess.setValue(true);
@@ -242,5 +290,6 @@ public class CantosViewModel extends ViewModel {
     protected void onCleared() {
         super.onCleared();
         stopListeningCantos();
+        stopListeningAllCantos();
     }
 }

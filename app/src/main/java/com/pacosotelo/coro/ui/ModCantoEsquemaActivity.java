@@ -24,6 +24,8 @@ import androidx.appcompat.app.AppCompatActivity;
 import androidx.appcompat.widget.Toolbar;
 import androidx.core.content.ContextCompat;
 import androidx.lifecycle.ViewModelProvider;
+import com.google.firebase.auth.FirebaseAuth;
+import com.google.firebase.auth.FirebaseUser;
 import com.google.firebase.database.FirebaseDatabase;
 
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
@@ -32,6 +34,7 @@ import com.pacosotelo.coro.modelos.Canto;
 import com.pacosotelo.coro.modelos.Esquema;
 import com.pacosotelo.coro.tools.Constantes;
 import com.pacosotelo.coro.tools.EdgeToEdgeHelper;
+import com.pacosotelo.coro.tools.FechaHelper;
 import com.pacosotelo.coro.tools.Transiciones;
 import com.pacosotelo.coro.tools.TransportadorTonos;
 import com.pacosotelo.coro.viewmodel.EsquemasViewModel;
@@ -149,24 +152,41 @@ public class ModCantoEsquemaActivity extends AppCompatActivity {
     }
 
     public void modificarCanto(View view) {
-        if (etNombre.getText().toString().trim().isEmpty()) {
+        if (etNombre.getText() == null || etNombre.getText().toString().trim().isEmpty()) {
             etNombre.setError(getString(R.string.msg_requerido));
             return;
         }
 
-        if (etLetra.getText().toString().trim().isEmpty()) {
+        if (etLetra.getText() == null || etLetra.getText().toString().trim().isEmpty()) {
             etLetra.setError(getString(R.string.msg_requerido));
             return;
         }
 
+        FirebaseUser currentUser = FirebaseAuth.getInstance().getCurrentUser();
+        if (currentUser == null) {
+            Toast.makeText(this, getString(R.string.msg_no_usuario), Toast.LENGTH_SHORT).show();
+            return;
+        }
+
         if (canto != null) {
+            if (canto.getGrupo_id() != null
+                    && !canto.getGrupo_id().trim().isEmpty()
+                    && !canto.getGrupo_id().equals(Constantes.GRUPO_SELECCIONADO)) {
+                Toast.makeText(this, getString(R.string.msg_no_modificar_canto), Toast.LENGTH_SHORT).show();
+                return;
+            }
+
             canto.setNombre(etNombre.getText().toString().trim());
             canto.setLetra(etLetra.getText().toString().trim());
+            canto.setModificado_por(currentUser.getUid());
+            canto.setFecha_modificacion(FechaHelper.ahoraIso());
 
             FirebaseDatabase.getInstance().getReference("cantos")
                     .child(canto.getId())
-                    .setValue(canto);
-            
+                    .setValue(canto)
+                    .addOnFailureListener(e -> Toast.makeText(getApplicationContext(),
+                            getString(R.string.msg_error_actualizar, e.getMessage()), Toast.LENGTH_LONG).show());
+
             // Offline-first
             Toast.makeText(this, "Canto modificado", Toast.LENGTH_SHORT).show();
             regresar();

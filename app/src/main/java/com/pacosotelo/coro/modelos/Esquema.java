@@ -12,6 +12,8 @@ public class Esquema implements Serializable {
     private ArrayList<Canto> cantos;
     private String fecha_creacion;
     private String fecha_modificacion;
+    private String fecha_eliminacion;
+    private String eliminado_por;
     private String app;
     private String grupo_id;
 
@@ -68,6 +70,22 @@ public class Esquema implements Serializable {
 
     public void setFecha_modificacion(String fecha_modificacion) {
         this.fecha_modificacion = fecha_modificacion;
+    }
+
+    public String getFecha_eliminacion() {
+        return fecha_eliminacion;
+    }
+
+    public void setFecha_eliminacion(String fecha_eliminacion) {
+        this.fecha_eliminacion = fecha_eliminacion;
+    }
+
+    public String getEliminado_por() {
+        return eliminado_por;
+    }
+
+    public void setEliminado_por(String eliminado_por) {
+        this.eliminado_por = eliminado_por;
     }
 
     public String getApp() {

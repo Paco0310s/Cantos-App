@@ -9,6 +9,8 @@ import android.net.NetworkCapabilities;
 import android.net.NetworkInfo;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.view.LayoutInflater;
 import android.view.Menu;
 import android.view.MenuInflater;
@@ -21,7 +23,6 @@ import android.widget.TextView;
 import androidx.annotation.NonNull;
 import androidx.appcompat.widget.SearchView;
 import androidx.fragment.app.Fragment;
-import androidx.lifecycle.ViewModelProvider;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
@@ -31,29 +32,28 @@ import com.google.android.material.floatingactionbutton.FloatingActionButton;
 import com.pacosotelo.coro.R;
 import com.pacosotelo.coro.modelos.Canto;
 import com.pacosotelo.coro.tools.AdaptadorCantos;
+import com.pacosotelo.coro.tools.CantosPublicosClient;
 import com.pacosotelo.coro.tools.FavoritosManager;
 import com.pacosotelo.coro.tools.MenuHelper;
 import com.pacosotelo.coro.tools.Transiciones;
-import com.pacosotelo.coro.viewmodel.CantosViewModel;
 
 import java.text.Normalizer;
 import java.util.ArrayList;
-import java.util.Collections;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
-import java.util.TreeMap;
 import java.util.regex.Pattern;
 
 public class ListaTodosCantosFragment extends Fragment {
     private static final int FILTER_NONE = 0;
     private static final int FILTER_MOMENTO = 1;
     private static final int FILTER_TIEMPO = 2;
+    private static final long SEARCH_DEBOUNCE_MS = 350L;
     private static final Pattern DIACRITICS_PATTERN = Pattern.compile("[\\p{InCombiningDiacriticalMarks}]");
 
     private final List<Canto> listaCantos = new ArrayList<>();
-    // Caché en memoria (no persistente) para permitir búsqueda y filtros sin reconsultar siempre
-    private final List<Canto> listaCache = new ArrayList<>();
+    private final List<CantosPublicosClient.FiltroOpcion> filtrosMomentos = new ArrayList<>();
+    private final List<CantosPublicosClient.FiltroOpcion> filtrosTiempos = new ArrayList<>();
+    private final Handler searchHandler = new Handler(Looper.getMainLooper());
+
     private RecyclerView lista;
     private AdaptadorCantos adapter;
     private ProgressBar progressBar;
@@ -64,12 +64,14 @@ public class ListaTodosCantosFragment extends Fragment {
     private MaterialButton btnFiltroTiempo;
     private MaterialButton btnLimpiarFiltros;
     private TextView tvResumenFiltros;
-    private CantosViewModel cantosViewModel;
 
     private String ultimaBusqueda = "";
     private String momentoSeleccionado = null;
     private String tiempoSeleccionado = null;
+    private boolean filtrosCargados = false;
     private int pendingDialogType = FILTER_NONE;
+    private int currentSearchRequestId = 0;
+    private Runnable pendingSearchRunnable;
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
@@ -81,8 +83,6 @@ public class ListaTodosCantosFragment extends Fragment {
     public View onCreateView(@NonNull LayoutInflater inflater, ViewGroup container,
                              Bundle savedInstanceState) {
         View root = inflater.inflate(R.layout.fragment_lista_todos_cantos, container, false);
-
-        cantosViewModel = new ViewModelProvider(this).get(CantosViewModel.class);
 
         lista = root.findViewById(R.id.listaTodosCantos);
         progressBar = root.findViewById(R.id.pbTodosCantos);
@@ -107,35 +107,18 @@ public class ListaTodosCantosFragment extends Fragment {
         btnLimpiarFiltros.setOnClickListener(v -> limpiarFiltrosLiturgicos());
         actualizarBotonesFiltro();
 
-        cantosViewModel.getTodosCantos().observe(getViewLifecycleOwner(), cantos -> {
-            listaCache.clear();
-            if (cantos != null) {
-                listaCache.addAll(cantos);
-            }
-            progressBar.setVisibility(View.GONE);
-            if (containerSinInternet != null) containerSinInternet.setVisibility(View.GONE);
-
-            if (pendingDialogType != FILTER_NONE) {
-                int typeToOpen = pendingDialogType;
-                pendingDialogType = FILTER_NONE;
-                mostrarDialogoFiltro(typeToOpen);
-            }
-            filtrarYMostrar();
-        });
-
-        cantosViewModel.getErrorMessage().observe(getViewLifecycleOwner(), error -> {
-            if (error != null && !error.isEmpty()) {
-                pendingDialogType = FILTER_NONE;
-                progressBar.setVisibility(View.GONE);
-                if (containerSinInternet != null) containerSinInternet.setVisibility(View.VISIBLE);
-            }
-        });
-
-        cantosViewModel.getIsLoading().observe(getViewLifecycleOwner(), isLoading -> {
-            progressBar.setVisibility(isLoading ? View.VISIBLE : View.GONE);
-        });
-
         return root;
+    }
+
+    @Override
+    public void onDestroyView() {
+        super.onDestroyView();
+        if (pendingSearchRunnable != null) {
+            searchHandler.removeCallbacks(pendingSearchRunnable);
+            pendingSearchRunnable = null;
+        }
+        currentSearchRequestId++;
+        pendingDialogType = FILTER_NONE;
     }
 
     @Override
@@ -171,59 +154,58 @@ public class ListaTodosCantosFragment extends Fragment {
     }
 
     private void abrirSelectorFiltro(int tipo) {
-        if (!listaCache.isEmpty()) {
+        if (filtrosCargados) {
             mostrarDialogoFiltro(tipo);
             return;
         }
 
         if (!isNetworkAvailable()) {
-            progressBar.setVisibility(View.GONE);
-            if (containerSinInternet != null) containerSinInternet.setVisibility(View.VISIBLE);
-            if (containerInstruccion != null) containerInstruccion.setVisibility(View.GONE);
-            if (containerSinResultados != null) containerSinResultados.setVisibility(View.GONE);
+            mostrarEstadoSinInternet();
             return;
         }
 
         if (containerSinInternet != null) containerSinInternet.setVisibility(View.GONE);
+        progressBar.setVisibility(View.VISIBLE);
         pendingDialogType = tipo;
-        cantosViewModel.loadAllCantos();
+
+        CantosPublicosClient.obtenerFiltros(new CantosPublicosClient.Callback<CantosPublicosClient.FiltrosResult>() {
+            @Override
+            public void onSuccess(CantosPublicosClient.FiltrosResult result) {
+                if (!isAdded() || getContext() == null) return;
+                progressBar.setVisibility(View.GONE);
+
+                filtrosMomentos.clear();
+                filtrosMomentos.addAll(result.momentos);
+                filtrosTiempos.clear();
+                filtrosTiempos.addAll(result.tiempos);
+                filtrosCargados = true;
+
+                int typeToOpen = pendingDialogType;
+                pendingDialogType = FILTER_NONE;
+                if (typeToOpen != FILTER_NONE) {
+                    mostrarDialogoFiltro(typeToOpen);
+                }
+            }
+
+            @Override
+            public void onError(String message) {
+                if (!isAdded()) return;
+                pendingDialogType = FILTER_NONE;
+                mostrarEstadoSinInternet();
+            }
+        });
     }
 
     private void mostrarDialogoFiltro(int tipo) {
         if (!isAdded() || getContext() == null) return;
 
-        // Agrupar valores únicos presentes en los cantos públicos (normalizados pero conservando etiqueta legible)
-        Map<String, String> etiquetaPorClave = new LinkedHashMap<>();
-        Map<String, Integer> conteoPorClave = new LinkedHashMap<>();
-
-        for (Canto c : listaCache) {
-            if (c == null) continue;
-            List<String> valores = (tipo == FILTER_MOMENTO) ? c.getMomentos() : c.getTiempos();
-            if (valores == null) continue;
-
-            for (String raw : valores) {
-                if (raw == null) continue;
-                String trimmed = raw.trim();
-                if (trimmed.isEmpty()) continue;
-
-                String key = quitaDiacriticos(trimmed.toLowerCase());
-                if (!etiquetaPorClave.containsKey(key)) {
-                    etiquetaPorClave.put(key, trimmed);
-                }
-                Integer prev = conteoPorClave.get(key);
-                conteoPorClave.put(key, (prev == null ? 0 : prev) + 1);
-            }
-        }
-
-        // Ordenar alfabéticamente por su etiqueta visible
-        TreeMap<String, String> ordenados = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
-        for (Map.Entry<String, String> entry : etiquetaPorClave.entrySet()) {
-            ordenados.put(entry.getValue(), entry.getKey());
-        }
+        List<CantosPublicosClient.FiltroOpcion> opciones = (tipo == FILTER_MOMENTO)
+                ? filtrosMomentos
+                : filtrosTiempos;
 
         String opcionTodos = (tipo == FILTER_MOMENTO) ? "Todos los momentos" : "Todos los tiempos";
-        String[] opcionesDisplay = new String[ordenados.size() + 1];
-        String[] opcionesValor = new String[ordenados.size() + 1];
+        String[] opcionesDisplay = new String[opciones.size() + 1];
+        String[] opcionesValor = new String[opciones.size() + 1];
         opcionesDisplay[0] = opcionTodos;
         opcionesValor[0] = null;
 
@@ -233,18 +215,14 @@ public class ListaTodosCantosFragment extends Fragment {
                 : null;
         int checkedItem = 0;
 
-        int i = 1;
-        for (Map.Entry<String, String> entry : ordenados.entrySet()) {
-            String etiqueta = entry.getKey();
-            String clave = entry.getValue();
-            int count = conteoPorClave.containsKey(clave) ? conteoPorClave.get(clave) : 0;
-
-            opcionesDisplay[i] = etiqueta + " (" + count + ")";
-            opcionesValor[i] = etiqueta;
-            if (seleccionClave != null && seleccionClave.equals(clave)) {
-                checkedItem = i;
+        for (int i = 0; i < opciones.size(); i++) {
+            CantosPublicosClient.FiltroOpcion opcion = opciones.get(i);
+            opcionesDisplay[i + 1] = opcion.valor + " (" + opcion.conteo + ")";
+            opcionesValor[i + 1] = opcion.valor;
+            if (seleccionClave != null
+                    && seleccionClave.equals(quitaDiacriticos(opcion.valor.trim().toLowerCase()))) {
+                checkedItem = i + 1;
             }
-            i++;
         }
 
         String titulo = (tipo == FILTER_MOMENTO) ? "Filtrar por Momento" : "Filtrar por Tiempo";
@@ -258,8 +236,15 @@ public class ListaTodosCantosFragment extends Fragment {
                         tiempoSeleccionado = elegido;
                     }
                     actualizarBotonesFiltro();
-                    filtrarYMostrar();
                     dialog.dismiss();
+
+                    boolean hasLiturgicalFilter = (momentoSeleccionado != null) || (tiempoSeleccionado != null);
+                    String trimmed = ultimaBusqueda != null ? ultimaBusqueda.trim() : "";
+                    if (!hasLiturgicalFilter && trimmed.length() < 3) {
+                        mostrarEstadoInstruccion();
+                    } else {
+                        ejecutarBusquedaServidor();
+                    }
                 })
                 .setNegativeButton("Cancelar", null)
                 .show();
@@ -269,7 +254,13 @@ public class ListaTodosCantosFragment extends Fragment {
         momentoSeleccionado = null;
         tiempoSeleccionado = null;
         actualizarBotonesFiltro();
-        filtrarYMostrar();
+
+        String trimmed = ultimaBusqueda != null ? ultimaBusqueda.trim() : "";
+        if (trimmed.length() >= 3) {
+            ejecutarBusquedaServidor();
+        } else {
+            mostrarEstadoInstruccion();
+        }
     }
 
     private void actualizarBotonesFiltro() {
@@ -285,108 +276,93 @@ public class ListaTodosCantosFragment extends Fragment {
         }
     }
 
-    // Método para obtener los datos en memoria o descargarlos de Firebase cuando haga falta
-    private void buscarEnFirebase(String texto) {
-        ultimaBusqueda = texto != null ? texto : "";
-        if (!isNetworkAvailable()) {
-            progressBar.setVisibility(View.GONE);
-            if (containerSinInternet != null) containerSinInternet.setVisibility(View.VISIBLE);
-            if (containerInstruccion != null) containerInstruccion.setVisibility(View.GONE);
-            if (containerSinResultados != null) containerSinResultados.setVisibility(View.GONE);
-            if (tvResumenFiltros != null) tvResumenFiltros.setVisibility(View.GONE);
-            listaCantos.clear();
-            adapter.actualizarLista(listaCantos);
-            return;
-        }
-
-        if (containerSinInternet != null) containerSinInternet.setVisibility(View.GONE);
-
-        if (!listaCache.isEmpty()) {
-            filtrarYMostrar();
-            return;
-        }
-
-        cantosViewModel.loadAllCantos();
-    }
-
-    private void filtrarYMostrar() {
+    private void ejecutarBusquedaServidor() {
         String trimmed = ultimaBusqueda != null ? ultimaBusqueda.trim() : "";
         boolean hasLiturgicalFilter = (momentoSeleccionado != null) || (tiempoSeleccionado != null);
-        boolean hasTextQuery = hasLiturgicalFilter ? !trimmed.isEmpty() : trimmed.length() >= 3;
-
-        if (!hasLiturgicalFilter && !hasTextQuery) {
-            listaCantos.clear();
-            adapter.actualizarLista(listaCantos);
-            if (containerInstruccion != null) containerInstruccion.setVisibility(View.VISIBLE);
-            if (containerSinResultados != null) containerSinResultados.setVisibility(View.GONE);
-            if (tvResumenFiltros != null) tvResumenFiltros.setVisibility(View.GONE);
+        if (!hasLiturgicalFilter && trimmed.length() < 3) {
+            mostrarEstadoInstruccion();
             return;
         }
 
-        listaCantos.clear();
-        String q = quitaDiacriticos(trimmed.toLowerCase());
-        String momentoKey = momentoSeleccionado != null ? quitaDiacriticos(momentoSeleccionado.trim().toLowerCase()) : null;
-        String tiempoKey = tiempoSeleccionado != null ? quitaDiacriticos(tiempoSeleccionado.trim().toLowerCase()) : null;
-
-        for (Canto z : listaCache) {
-            if (z == null || z.getNombre() == null || z.getId() == null) continue;
-
-            if (hasTextQuery) {
-                String nombre = quitaDiacriticos(z.getNombre().toLowerCase());
-                String autor = z.getAutor() != null ? quitaDiacriticos(z.getAutor().toLowerCase()) : "";
-                if (!nombre.contains(q) && !autor.contains(q)) {
-                    continue;
-                }
-            }
-
-            if (momentoKey != null && !contieneValorNormalizado(z.getMomentos(), momentoKey)) {
-                continue;
-            }
-
-            if (tiempoKey != null && !contieneValorNormalizado(z.getTiempos(), tiempoKey)) {
-                continue;
-            }
-
-            listaCantos.add(z);
+        if (!isNetworkAvailable()) {
+            mostrarEstadoSinInternet();
+            return;
         }
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-            listaCantos.sort((c1, c2) -> c1.getNombre().compareToIgnoreCase(c2.getNombre()));
-        } else {
-            Collections.sort(listaCantos, (c1, c2) -> c1.getNombre().compareToIgnoreCase(c2.getNombre()));
-        }
-
-        adapter.actualizarLista(listaCantos);
-        lista.scrollToPosition(0);
-
-        if (containerInstruccion != null) containerInstruccion.setVisibility(View.GONE);
+        final int reqId = ++currentSearchRequestId;
+        progressBar.setVisibility(View.VISIBLE);
         if (containerSinInternet != null) containerSinInternet.setVisibility(View.GONE);
+        if (containerInstruccion != null) containerInstruccion.setVisibility(View.GONE);
+        if (containerSinResultados != null) containerSinResultados.setVisibility(View.GONE);
 
-        if (listaCantos.isEmpty()) {
-            if (containerSinResultados != null) containerSinResultados.setVisibility(View.VISIBLE);
-            if (tvResumenFiltros != null) tvResumenFiltros.setVisibility(View.GONE);
-        } else {
-            if (containerSinResultados != null) containerSinResultados.setVisibility(View.GONE);
-            if (tvResumenFiltros != null) {
-                tvResumenFiltros.setVisibility(View.VISIBLE);
-                tvResumenFiltros.setText(
-                        listaCantos.size() == 1
-                                ? "1 canto encontrado"
-                                : listaCantos.size() + " cantos encontrados"
-                );
-            }
-        }
+        String queryParam = trimmed.isEmpty() ? null : trimmed;
+        CantosPublicosClient.buscar(queryParam, momentoSeleccionado, tiempoSeleccionado,
+                new CantosPublicosClient.Callback<CantosPublicosClient.BusquedaResult>() {
+                    @Override
+                    public void onSuccess(CantosPublicosClient.BusquedaResult result) {
+                        if (!isAdded() || reqId != currentSearchRequestId) return;
+
+                        progressBar.setVisibility(View.GONE);
+                        if (containerSinInternet != null) containerSinInternet.setVisibility(View.GONE);
+                        if (containerInstruccion != null) containerInstruccion.setVisibility(View.GONE);
+
+                        listaCantos.clear();
+                        if (result != null && result.items != null) {
+                            listaCantos.addAll(result.items);
+                        }
+                        adapter.actualizarLista(listaCantos);
+                        lista.scrollToPosition(0);
+
+                        if (listaCantos.isEmpty()) {
+                            if (containerSinResultados != null) containerSinResultados.setVisibility(View.VISIBLE);
+                            if (tvResumenFiltros != null) tvResumenFiltros.setVisibility(View.GONE);
+                        } else {
+                            if (containerSinResultados != null) containerSinResultados.setVisibility(View.GONE);
+                            if (tvResumenFiltros != null) {
+                                tvResumenFiltros.setVisibility(View.VISIBLE);
+                                if (result != null && result.total > listaCantos.size()) {
+                                    tvResumenFiltros.setText(
+                                            "Mostrando " + listaCantos.size() + " de " + result.total + " cantos (refina tu búsqueda)"
+                                    );
+                                } else {
+                                    tvResumenFiltros.setText(
+                                            listaCantos.size() == 1
+                                                    ? "1 canto encontrado"
+                                                    : listaCantos.size() + " cantos encontrados"
+                                    );
+                                }
+                            }
+                        }
+                    }
+
+                    @Override
+                    public void onError(String message) {
+                        if (!isAdded() || reqId != currentSearchRequestId) return;
+                        mostrarEstadoSinInternet();
+                    }
+                });
     }
 
-    private boolean contieneValorNormalizado(List<String> valores, String targetKey) {
-        if (valores == null || valores.isEmpty()) return false;
-        for (String val : valores) {
-            if (val == null) continue;
-            if (quitaDiacriticos(val.trim().toLowerCase()).equals(targetKey)) {
-                return true;
-            }
-        }
-        return false;
+    private void mostrarEstadoInstruccion() {
+        currentSearchRequestId++;
+        if (progressBar != null) progressBar.setVisibility(View.GONE);
+        listaCantos.clear();
+        if (adapter != null) adapter.actualizarLista(listaCantos);
+        if (containerInstruccion != null) containerInstruccion.setVisibility(View.VISIBLE);
+        if (containerSinInternet != null) containerSinInternet.setVisibility(View.GONE);
+        if (containerSinResultados != null) containerSinResultados.setVisibility(View.GONE);
+        if (tvResumenFiltros != null) tvResumenFiltros.setVisibility(View.GONE);
+    }
+
+    private void mostrarEstadoSinInternet() {
+        currentSearchRequestId++;
+        if (progressBar != null) progressBar.setVisibility(View.GONE);
+        listaCantos.clear();
+        if (adapter != null) adapter.actualizarLista(listaCantos);
+        if (containerSinInternet != null) containerSinInternet.setVisibility(View.VISIBLE);
+        if (containerInstruccion != null) containerInstruccion.setVisibility(View.GONE);
+        if (containerSinResultados != null) containerSinResultados.setVisibility(View.GONE);
+        if (tvResumenFiltros != null) tvResumenFiltros.setVisibility(View.GONE);
     }
 
     private boolean isNetworkAvailable() {
@@ -413,13 +389,11 @@ public class ListaTodosCantosFragment extends Fragment {
 
     private void nuevoCanto() {
         Activity activity = getActivity();
+        if (activity == null) return;
 
         Intent i = new Intent(activity, NuevoCantoActivity.class);
         i.putExtra("getTipo", 0);
         startActivity(i);
-
-        assert activity != null;
-
         Transiciones.left(activity);
     }
 
@@ -432,27 +406,33 @@ public class ListaTodosCantosFragment extends Fragment {
     SearchView.OnQueryTextListener oyente = new SearchView.OnQueryTextListener() {
         @Override
         public boolean onQueryTextSubmit(String query) {
-            return false;
+            ultimaBusqueda = query != null ? query : "";
+            if (pendingSearchRunnable != null) {
+                searchHandler.removeCallbacks(pendingSearchRunnable);
+                pendingSearchRunnable = null;
+            }
+            ejecutarBusquedaServidor();
+            return true;
         }
 
         @Override
         public boolean onQueryTextChange(String s) {
             ultimaBusqueda = s != null ? s : "";
-            boolean hasLiturgicalFilter = (momentoSeleccionado != null) || (tiempoSeleccionado != null);
-
-            if (hasLiturgicalFilter) {
-                if (!listaCache.isEmpty()) {
-                    filtrarYMostrar();
-                } else {
-                    buscarEnFirebase(ultimaBusqueda);
-                }
-            } else if (ultimaBusqueda.trim().length() < 3) {
-                filtrarYMostrar();
-            } else {
-                if (containerInstruccion != null) containerInstruccion.setVisibility(View.GONE);
-                buscarEnFirebase(ultimaBusqueda);
+            if (pendingSearchRunnable != null) {
+                searchHandler.removeCallbacks(pendingSearchRunnable);
+                pendingSearchRunnable = null;
             }
 
+            boolean hasLiturgicalFilter = (momentoSeleccionado != null) || (tiempoSeleccionado != null);
+            String trimmed = ultimaBusqueda.trim();
+
+            if (!hasLiturgicalFilter && trimmed.length() < 3) {
+                mostrarEstadoInstruccion();
+                return true;
+            }
+
+            pendingSearchRunnable = () -> ejecutarBusquedaServidor();
+            searchHandler.postDelayed(pendingSearchRunnable, SEARCH_DEBOUNCE_MS);
             return true;
         }
     };

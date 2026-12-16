@@ -275,22 +275,31 @@ public class ModificarEsquemaActivity extends AppCompatActivity {
 
             FirebaseDatabase.getInstance().getReference("grupos")
                     .child(grupoId)
-                    .get()
-                    .addOnSuccessListener(snapshot -> {
-                        if (snapshot.exists()) {
-                            String adminId = snapshot.child("admin_id").getValue(String.class);
-                            boolean esCoAdmin = snapshot.child("admins").hasChild(usuario.getUid());
+                    .addListenerForSingleValueEvent(new ValueEventListener() {
+                        @Override
+                        public void onDataChange(@NonNull DataSnapshot snapshot) {
+                            if (isFinishing() || isDestroyed()) return;
+                            if (snapshot.exists()) {
+                                String adminId = snapshot.child("admin_id").getValue(String.class);
+                                boolean esCoAdmin = snapshot.child("admins").hasChild(usuario.getUid());
 
-                            if (usuario.getUid().equals(adminId) || esCoAdmin || adminId == null) {
-                                mostrarConfirmacionEliminarEsquema();
+                                if (usuario.getUid().equals(adminId) || esCoAdmin || adminId == null) {
+                                    mostrarConfirmacionEliminarEsquema();
+                                } else {
+                                    Toast.makeText(ModificarEsquemaActivity.this, getString(R.string.msg_no_permisos), Toast.LENGTH_SHORT).show();
+                                }
                             } else {
                                 Toast.makeText(ModificarEsquemaActivity.this, getString(R.string.msg_no_permisos), Toast.LENGTH_SHORT).show();
                             }
-                        } else {
-                            Toast.makeText(ModificarEsquemaActivity.this, getString(R.string.msg_no_permisos), Toast.LENGTH_SHORT).show();
                         }
-                    })
-                    .addOnFailureListener(e -> Toast.makeText(ModificarEsquemaActivity.this, "Error de red al verificar permisos", Toast.LENGTH_SHORT).show());
+
+                        @Override
+                        public void onCancelled(@NonNull DatabaseError error) {
+                            if (!isFinishing() && !isDestroyed()) {
+                                Toast.makeText(ModificarEsquemaActivity.this, "Error de permisos al verificar administrador", Toast.LENGTH_SHORT).show();
+                            }
+                        }
+                    });
         }
         return super.onOptionsItemSelected(item);
     }
@@ -315,12 +324,17 @@ public class ModificarEsquemaActivity extends AppCompatActivity {
 
     private void mostrarConfirmacionEliminarEsquema() {
         MaterialAlertDialogBuilder builder = new MaterialAlertDialogBuilder(this, R.style.CustomMaterialDialog);
-        builder.setTitle(getString(R.string.titulo_confirmar));
+        builder.setTitle("Eliminar esquema");
         builder.setMessage(getString(R.string.msg_eliminar_esquema));
-        builder.setPositiveButton(getString(R.string.btn_si), (dialog, which) -> {
-            esquemasViewModel.deleteEsquema(esquema.getId());
+        builder.setPositiveButton(getString(R.string.eliminar), (dialog, which) -> {
+            if (esquema == null) return;
+            if (esquema.getGrupo_id() == null || esquema.getGrupo_id().trim().isEmpty()) {
+                esquema.setGrupo_id(Constantes.GRUPO_SELECCIONADO);
+            }
+            FirebaseUser usuario = FirebaseAuth.getInstance().getCurrentUser();
+            esquemasViewModel.deleteEsquema(esquema, usuario != null ? usuario.getUid() : "");
         });
-        builder.setNegativeButton(getString(R.string.btn_no), (dialog, which) -> dialog.dismiss());
+        builder.setNegativeButton(getString(R.string.cancelar), (dialog, which) -> dialog.dismiss());
         builder.show();
     }
 

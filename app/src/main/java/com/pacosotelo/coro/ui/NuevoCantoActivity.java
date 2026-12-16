@@ -544,12 +544,12 @@ public class NuevoCantoActivity extends AppCompatActivity {
     }
 
     public void agregarCanto(View view) {
-        if(etNombre.getText().toString().equals("")) {
+        if (etNombre.getText() == null || etNombre.getText().toString().trim().isEmpty()) {
             etNombre.setError("Requerido");
             return;
         }
 
-        if(etLetra.getText().toString().equals("")) {
+        if (etLetra.getText() == null || etLetra.getText().toString().trim().isEmpty()) {
             etLetra.setError("Requerido");
             return;
         }
@@ -582,12 +582,16 @@ public class NuevoCantoActivity extends AppCompatActivity {
                 canto_mod.setModificado_por(currentUser.getUid());
                 canto_mod.setFecha_creacion(fechaIso);
 
-                dr.child(canto_mod.getId()).setValue(canto_mod);
+                dr.child(canto_mod.getId()).setValue(canto_mod)
+                        .addOnFailureListener(e -> Toast.makeText(getApplicationContext(),
+                                getString(R.string.msg_error_guardar, e.getMessage()), Toast.LENGTH_LONG).show());
                 Log.d("FIREBASE_TRACE", "=====================> DATOS GUARDADOS CON ÉXITO: Canto (" + canto_mod.getId() + ")");
                 Toast.makeText(this, "Canto agregado", Toast.LENGTH_SHORT).show();
 
                 etNombre.setText("");
                 etLetra.setText("");
+                if (etAutor != null) etAutor.setText("");
+                if (etTono != null) etTono.setText("");
 
                 // Limpiar las listas de momentos y tiempos
                 momentosSeleccionados.clear();
@@ -604,6 +608,7 @@ public class NuevoCantoActivity extends AppCompatActivity {
                         checkedItemsTiempos[i] = false;
                     }
                 }
+                actualizarEtiquetasVisibles();
                 break;
             case 1:
                 canto_mod.setId(canto.getId());
@@ -612,7 +617,9 @@ public class NuevoCantoActivity extends AppCompatActivity {
                 canto_mod.setModificado_por(currentUser.getUid());
                 canto_mod.setFecha_modificacion(fechaIso);
 
-                dr.child(canto_mod.getId()).setValue(canto_mod);
+                dr.child(canto_mod.getId()).setValue(canto_mod)
+                        .addOnFailureListener(e -> Toast.makeText(getApplicationContext(),
+                                getString(R.string.msg_error_guardar, e.getMessage()), Toast.LENGTH_LONG).show());
                 Log.d("FIREBASE_TRACE", "=====================> DATOS ACTUALIZADOS CON ÉXITO: Canto (" + canto_mod.getId() + ")");
                 Toast.makeText(this, "Canto modificado", Toast.LENGTH_SHORT).show();
 
@@ -625,7 +632,9 @@ public class NuevoCantoActivity extends AppCompatActivity {
                 canto_mod.setModificado_por(currentUser.getUid());
                 canto_mod.setFecha_creacion(fechaIso);
 
-                dr.child(canto_mod.getId()).setValue(canto_mod);
+                dr.child(canto_mod.getId()).setValue(canto_mod)
+                        .addOnFailureListener(e -> Toast.makeText(getApplicationContext(),
+                                getString(R.string.msg_error_guardar, e.getMessage()), Toast.LENGTH_LONG).show());
                 Log.d("FIREBASE_TRACE", "=====================> CANTO COPIADO A REPERTORIO: (" + canto_mod.getId() + ")");
                 Toast.makeText(this, getString(R.string.msg_canto_copiado_repertorio), Toast.LENGTH_SHORT).show();
 

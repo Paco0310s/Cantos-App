@@ -1,12 +1,17 @@
 package com.pacosotelo.coro.repository;
 
 import com.google.android.gms.tasks.Task;
+import com.google.android.gms.tasks.Tasks;
 import com.google.firebase.database.DataSnapshot;
 import com.google.firebase.database.DatabaseReference;
 import com.google.firebase.database.FirebaseDatabase;
 import com.google.firebase.database.Query;
 import com.google.firebase.database.ValueEventListener;
 import com.pacosotelo.coro.modelos.Canto;
+import com.pacosotelo.coro.tools.FechaHelper;
+
+import java.util.HashMap;
+import java.util.Map;
 
 public class CantosRepository {
     private FirebaseDatabase database;
@@ -49,6 +54,22 @@ public class CantosRepository {
 
     public Task<Void> deleteCanto(String cantoId) {
         return cantosRef.child(cantoId).removeValue();
+    }
+
+    public Task<Void> deleteCantoConRespaldo(Canto canto, String eliminadoPorUid) {
+        if (canto == null || canto.getId() == null || canto.getId().trim().isEmpty()) {
+            return Tasks.forException(new IllegalArgumentException("Canto o ID inválido"));
+        }
+
+        canto.setEliminado_por(eliminadoPorUid);
+        canto.setFecha_eliminacion(FechaHelper.ahoraIso());
+
+        String backupKey = canto.getId() + "_" + System.currentTimeMillis();
+        Map<String, Object> updates = new HashMap<>();
+        updates.put("cantos/" + canto.getId(), null);
+        updates.put("cantos_eliminados/" + backupKey, canto);
+
+        return database.getReference().updateChildren(updates);
     }
 
     public Task<DataSnapshot> getMomentos() {

@@ -794,37 +794,46 @@ public class CantoActivity extends AppCompatActivity {
 
         FirebaseDatabase.getInstance().getReference("grupos")
                 .child(grupoId)
-                .get()
-                .addOnSuccessListener(snapshot -> {
-                    if (isFinishing() || isDestroyed()) return;
-                    if (snapshot.exists()) {
-                        String adminId = snapshot.child("admin_id").getValue(String.class);
-                        boolean esCoAdmin = snapshot.child("admins").hasChild(usuario.getUid());
+                .addListenerForSingleValueEvent(new ValueEventListener() {
+                    @Override
+                    public void onDataChange(@NonNull DataSnapshot snapshot) {
+                        if (isFinishing() || isDestroyed()) return;
+                        if (snapshot.exists()) {
+                            String adminId = snapshot.child("admin_id").getValue(String.class);
+                            boolean esCoAdmin = snapshot.child("admins").hasChild(usuario.getUid());
 
-                        if (usuario.getUid().equals(adminId) || esCoAdmin || adminId == null) {
-                            mostrarConfirmacionEliminarCanto();
+                            if (usuario.getUid().equals(adminId) || esCoAdmin || adminId == null) {
+                                mostrarConfirmacionEliminarCanto();
+                            } else {
+                                Toast.makeText(CantoActivity.this, getString(R.string.msg_no_permisos), Toast.LENGTH_SHORT).show();
+                            }
                         } else {
                             Toast.makeText(CantoActivity.this, getString(R.string.msg_no_permisos), Toast.LENGTH_SHORT).show();
                         }
-                    } else {
-                        Toast.makeText(CantoActivity.this, getString(R.string.msg_no_permisos), Toast.LENGTH_SHORT).show();
                     }
-                })
-                .addOnFailureListener(e -> {
-                    if (!isFinishing() && !isDestroyed()) {
-                        Toast.makeText(CantoActivity.this, "Error de red al verificar permisos", Toast.LENGTH_SHORT).show();
+
+                    @Override
+                    public void onCancelled(@NonNull DatabaseError error) {
+                        if (!isFinishing() && !isDestroyed()) {
+                            Toast.makeText(CantoActivity.this, "Error de permisos al verificar administrador", Toast.LENGTH_SHORT).show();
+                        }
                     }
                 });
     }
 
     private void mostrarConfirmacionEliminarCanto() {
         MaterialAlertDialogBuilder builder = new MaterialAlertDialogBuilder(this, R.style.CustomMaterialDialog);
-        builder.setTitle(getString(R.string.titulo_confirmar));
+        builder.setTitle("Eliminar canto");
         builder.setMessage(getString(R.string.msg_eliminar_canto));
-        builder.setPositiveButton(getString(R.string.btn_si), (dialog, which) -> {
-            cantosViewModel.deleteCanto(canto.getId());
+        builder.setPositiveButton(getString(R.string.eliminar), (dialog, which) -> {
+            if (canto == null) return;
+            if (canto.getGrupo_id() == null || canto.getGrupo_id().trim().isEmpty()) {
+                canto.setGrupo_id(Constantes.GRUPO_SELECCIONADO);
+            }
+            FirebaseUser usuario = FirebaseAuth.getInstance().getCurrentUser();
+            cantosViewModel.deleteCanto(canto, usuario != null ? usuario.getUid() : "");
         });
-        builder.setNegativeButton(getString(R.string.btn_no), (dialog, which) -> dialog.dismiss());
+        builder.setNegativeButton(getString(R.string.cancelar), (dialog, which) -> dialog.dismiss());
         builder.show();
     }
 

@@ -140,7 +140,9 @@ public class EsquemasViewModel extends ViewModel {
 
     public void saveEsquema(Esquema esquema) {
         isLoading.setValue(true);
-        esquemasRepository.saveEsquema(esquema);
+        esquemasRepository.saveEsquema(esquema)
+                .addOnFailureListener(e -> errorMessage.setValue(
+                        "No se pudo guardar el esquema en el servidor: " + e.getMessage()));
         // Operación optimista (offline-first) para que la UI no se quede bloqueada sin internet
         isLoading.setValue(false);
         saveSuccess.setValue(true);
@@ -148,7 +150,23 @@ public class EsquemasViewModel extends ViewModel {
 
     public void deleteEsquema(String esquemaId) {
         isLoading.setValue(true);
-        esquemasRepository.deleteEsquema(esquemaId);
+        esquemasRepository.deleteEsquema(esquemaId)
+                .addOnFailureListener(e -> errorMessage.setValue(
+                        "No se pudo eliminar el esquema en el servidor: " + e.getMessage()));
+        isLoading.setValue(false);
+        deleteSuccess.setValue(true);
+    }
+
+    public void deleteEsquema(Esquema esquema, String eliminadoPorUid) {
+        if (esquema == null || esquema.getId() == null || esquema.getId().trim().isEmpty()) {
+            errorMessage.setValue("Esquema inválido para eliminar");
+            return;
+        }
+        isLoading.setValue(true);
+        esquemasRepository.deleteEsquemaConRespaldo(esquema, eliminadoPorUid)
+                .addOnFailureListener(e -> errorMessage.setValue(
+                        "No se pudo eliminar el esquema en el servidor: " + e.getMessage()));
+        // Operación optimista (offline-first)
         isLoading.setValue(false);
         deleteSuccess.setValue(true);
     }

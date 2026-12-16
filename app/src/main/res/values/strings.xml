@@ -144,7 +144,7 @@
     <string name="titulo_modificar_esquema">Modificar Esquema</string>
     <string name="msg_no_eliminar_esquema">No puede eliminar este esquema</string>
     <string name="titulo_confirmar">Confirmar</string>
-    <string name="msg_eliminar_esquema">¿Desea eliminar el esquema?</string>
+    <string name="msg_eliminar_esquema">¿Estás seguro de que deseas eliminar este esquema?\n\nEsta acción es permanente y no se podrá recuperar. Los cantos seguirán guardados en Mis Cantos.</string>
     <string name="btn_si">SI</string>
     <string name="btn_no">NO</string>
     <string name="msg_esquema_eliminado">Esquema eliminado</string>
@@ -154,7 +154,7 @@
     <string name="msg_pdf_creado">PDF creado correctamente</string>
     <string name="msg_error_crear_pdf">Error al crear PDF: %1$s</string>
     <string name="msg_no_modificar_canto">No puedes modificar este canto</string>
-    <string name="msg_eliminar_canto">¿Desea eliminar el canto?</string>
+    <string name="msg_eliminar_canto">¿Estás seguro de que deseas eliminar este canto?\n\nEsta acción es permanente, no se podrá recuperar y también se quitará de todos los esquemas del grupo.</string>
     <string name="msg_canto_eliminado">Canto eliminado</string>
     <string name="msg_no_eliminar">No se puede eliminar</string>
     <string name="msg_permiso_denegado">No se pudo acceder al almacenamiento: permiso denegado</string>
