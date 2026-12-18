@@ -1,7 +1,7 @@
 package com.pacosotelo.coro.ui;
 
-import androidx.annotation.NonNull;
-import androidx.appcompat.app.AlertDialog;
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.appcompat.app.AppCompatActivity;
 
 import android.content.DialogInterface;
@@ -44,13 +44,13 @@ import com.pacosotelo.coro.databinding.ActivityLoginBinding;
 // Clase que nos servirá para iniciar sesión;
 public class LoginActivity extends AppCompatActivity {
     private ActivityLoginBinding binding;
-    // Constantes para iniciar sesión con Google
     private static final String TAG_GOOGLE = "GoogleActivity";
-    private static final int RC_SIGN_IN = 9001;
-    // Cliente de Google
     private GoogleSignInClient mGoogleSignInClient;
-    // ViewModel para la autenticación
     private AuthViewModel authViewModel;
+
+    private final ActivityResultLauncher<Intent> googleSignInLauncher =
+            registerForActivityResult(new ActivityResultContracts.StartActivityForResult(), result ->
+                    procesarResultadoGoogle(result.getResultCode(), result.getData()));
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -75,19 +75,16 @@ public class LoginActivity extends AppCompatActivity {
 
         // Observamos el estado de carga
         authViewModel.getIsLoading().observe(this, isLoading -> {
-            if (isLoading) {
-                // Podríamos mostrar un ProgressBar aquí
-                binding.bIniciarSesion.setEnabled(false);
-                binding.btngmail.setEnabled(false);
-            } else {
-                binding.bIniciarSesion.setEnabled(true);
-                binding.btngmail.setEnabled(true);
-            }
+            boolean enabled = !Boolean.TRUE.equals(isLoading);
+            binding.bIniciarSesion.setEnabled(enabled);
+            binding.btngmail.setEnabled(enabled);
+            binding.bEntrarSinCuenta.setEnabled(enabled);
         });
 
         // Observamos errores
         authViewModel.getErrorMessage().observe(this, error -> {
             if (error != null && !error.isEmpty()) {
+                authViewModel.clearErrorMessage();
                 new MaterialAlertDialogBuilder(this, R.style.CustomMaterialDialog)
                     .setTitle("Error de Autenticación")
                     .setMessage(error)
@@ -112,6 +109,7 @@ public class LoginActivity extends AppCompatActivity {
         // Observamos el estado de restablecer contraseña
         authViewModel.getPasswordResetStatus().observe(this, status -> {
             if (status != null && !status.isEmpty()) {
+                authViewModel.clearPasswordResetStatus();
                 Toast.makeText(this, status, Toast.LENGTH_SHORT).show();
             }
         });
@@ -158,56 +156,39 @@ public class LoginActivity extends AppCompatActivity {
         });
     }
 
-    // Metodo que nos ayudará a obtener la cuenta de google
-    @Override
-    public void onActivityResult(int requestCode, int resultCode, Intent data) {
-        super.onActivityResult(requestCode, resultCode, data);
+    private void procesarResultadoGoogle(int resultCode, Intent data) {
+        if (resultCode == RESULT_CANCELED && data == null) {
+            return;
+        }
+        if (data == null) {
+            Toast.makeText(this, "No se pudo iniciar sesión con Google. Intenta de nuevo.", Toast.LENGTH_SHORT).show();
+            return;
+        }
 
-        // Si queremos iniciar con Google
-        if (requestCode == RC_SIGN_IN) {
-            if (data == null) {
-                Toast.makeText(this, "Google Sign-In: Sin datos recibidos (ResultCode: " + resultCode + ")", Toast.LENGTH_LONG).show();
+        Task<GoogleSignInAccount> task = GoogleSignIn.getSignedInAccountFromIntent(data);
+        try {
+            GoogleSignInAccount account = task.getResult(ApiException.class);
+            if (account != null && account.getIdToken() != null) {
+                Log.d(TAG_GOOGLE, "firebaseAuthWithGoogle:" + account.getId());
+                firebaseAuthWithGoogle(account.getIdToken());
+            } else {
+                Log.w(TAG_GOOGLE, "Google Sign-In sin ID Token (resultCode=" + resultCode + ")");
+                Toast.makeText(this, "No se pudo completar el inicio de sesión con Google.", Toast.LENGTH_SHORT).show();
+            }
+        } catch (ApiException e) {
+            int code = e.getStatusCode();
+            if (code == 12501 || (code == 16 && resultCode == RESULT_CANCELED)) {
                 return;
             }
-
-            Task<GoogleSignInAccount> task = GoogleSignIn.getSignedInAccountFromIntent(data);
-
-            try {
-                // Obtenemos la cuenta
-                GoogleSignInAccount account = task.getResult(ApiException.class);
-                if (account != null && account.getIdToken() != null) {
-                    Log.d(TAG_GOOGLE, "firebaseAuthWithGoogle:" + account.getId());
-                    // Y mandamos el token para autenticarse con google
-                    firebaseAuthWithGoogle(account.getIdToken());
-                } else {
-                    Toast.makeText(this, "Error: No se pudo obtener el ID Token de Google (ResultCode: " + resultCode + ")", Toast.LENGTH_LONG).show();
-                }
-            } catch (ApiException e) {
-                Log.w(TAG_GOOGLE, "Google sign in failed. Code: " + e.getStatusCode(), e);
-                String errorDetails;
-                switch (e.getStatusCode()) {
-                    case 10:
-                        errorDetails = "DEVELOPER_ERROR: Revisa que el SHA-1 registrado en Firebase Console coincida con esta app y descarga de nuevo el google-services.json.";
-                        break;
-                    case 12500:
-                        errorDetails = "SIGN_IN_FAILED: Revisa la pantalla de consentimiento de OAuth en Google Cloud Console.";
-                        break;
-                    case 12501:
-                        errorDetails = "SIGN_IN_CANCELLED: Inicio de sesión cancelado por el usuario.";
-                        break;
-                    case 7:
-                        errorDetails = "NETWORK_ERROR: Revisa tu conexión a internet.";
-                        break;
-                    default:
-                        errorDetails = e.getMessage() != null ? e.getMessage() : "Error desconocido";
-                        break;
-                }
-                new AlertDialog.Builder(this)
-                    .setTitle("Google Sign-In (Código " + e.getStatusCode() + ")")
-                    .setMessage(errorDetails)
+            Log.w(TAG_GOOGLE, "Google sign in failed. Code: " + code, e);
+            String mensaje = (code == 7)
+                    ? "Revisa tu conexión a internet e intenta de nuevo."
+                    : "No se pudo iniciar sesión con Google en este momento. Intenta de nuevo.";
+            new MaterialAlertDialogBuilder(this, R.style.CustomMaterialDialog)
+                    .setTitle("Error de Autenticación")
+                    .setMessage(mensaje)
                     .setPositiveButton("Aceptar", null)
                     .show();
-            }
         }
     }
 
@@ -219,15 +200,14 @@ public class LoginActivity extends AppCompatActivity {
 
     // Metodo para iniciar sesión con google
     private void iniciarConGoogle() {
-        // Hacemos un intent a la API de Google para obtener la cuenta
         Intent signInIntent = mGoogleSignInClient.getSignInIntent();
-        startActivityForResult(signInIntent, RC_SIGN_IN);
+        googleSignInLauncher.launch(signInIntent);
     }
 
     // Metodo para iniciar sesión con correo y contraseña
     public void iniciarSesion(){
         // Obtenemos el correo y la contraseña de sus respectivos campos
-        final String correo = Objects.requireNonNull(binding.etCorreo.getText()).toString();
+        final String correo = Objects.requireNonNull(binding.etCorreo.getText()).toString().trim();
         final String pass = Objects.requireNonNull(binding.etPass.getText()).toString();
 
         // Si el correo está vacío

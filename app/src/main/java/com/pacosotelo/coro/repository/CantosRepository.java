@@ -1,19 +1,34 @@
 package com.pacosotelo.coro.repository;
 
+import android.util.Log;
+
+import androidx.annotation.NonNull;
+
 import com.google.android.gms.tasks.Task;
 import com.google.android.gms.tasks.Tasks;
 import com.google.firebase.database.DataSnapshot;
+import com.google.firebase.database.DatabaseError;
 import com.google.firebase.database.DatabaseReference;
 import com.google.firebase.database.FirebaseDatabase;
 import com.google.firebase.database.Query;
 import com.google.firebase.database.ValueEventListener;
 import com.pacosotelo.coro.modelos.Canto;
 import com.pacosotelo.coro.tools.FechaHelper;
+import com.pacosotelo.coro.tools.TextoHelper;
 
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 public class CantosRepository {
+
+    public interface CantosCallback {
+        void onSuccess(@NonNull List<Canto> cantos);
+        void onError(@NonNull String message);
+    }
+
+    private static final String TAG = "CantosRepository";
     private FirebaseDatabase database;
     private DatabaseReference cantosRef;
     private DatabaseReference momentosRef;
@@ -26,20 +41,43 @@ public class CantosRepository {
         tiemposRef = database.getReference("tiempos");
     }
 
-    public Task<DataSnapshot> getCantosByGrupo(String grupoId) {
-        return cantosRef.orderByChild("grupo_id").equalTo(grupoId).get();
-    }
-
     public Query getCantosQueryByGrupo(String grupoId) {
         return cantosRef.orderByChild("grupo_id").equalTo(grupoId);
     }
 
-    public Task<DataSnapshot> getAllCantos() {
-        return cantosRef.get();
-    }
+    public void loadCantosByGrupoOnce(String grupoId, @NonNull CantosCallback callback) {
+        if (grupoId == null || grupoId.trim().isEmpty()) {
+            callback.onSuccess(new ArrayList<>());
+            return;
+        }
+        getCantosQueryByGrupo(grupoId.trim()).addListenerForSingleValueEvent(new ValueEventListener() {
+            @Override
+            public void onDataChange(@NonNull DataSnapshot snapshot) {
+                List<Canto> cantos = new ArrayList<>();
+                for (DataSnapshot objSnap : snapshot.getChildren()) {
+                    if (objSnap == null) continue;
+                    try {
+                        Canto c = objSnap.getValue(Canto.class);
+                        if (c != null) {
+                            if (c.getId() == null || c.getId().trim().isEmpty()) {
+                                c.setId(objSnap.getKey());
+                            }
+                            cantos.add(c);
+                        }
+                    } catch (Exception e) {
+                        Log.e(TAG, "Error parseando canto " + objSnap.getKey(), e);
+                    }
+                }
+                TextoHelper.ordenarPorNombre(cantos, Canto::getNombre);
+                callback.onSuccess(cantos);
+            }
 
-    public Query getAllCantosQuery() {
-        return cantosRef;
+            @Override
+            public void onCancelled(@NonNull DatabaseError error) {
+                Log.e(TAG, "Error cargando cantos del grupo: " + error.getMessage());
+                callback.onError("Error al cargar cantos: " + error.getMessage());
+            }
+        });
     }
 
     public void removeListener(Query query, ValueEventListener listener) {
@@ -50,10 +88,6 @@ public class CantosRepository {
 
     public Task<Void> saveCanto(Canto canto) {
         return cantosRef.child(canto.getId()).setValue(canto);
-    }
-
-    public Task<Void> deleteCanto(String cantoId) {
-        return cantosRef.child(cantoId).removeValue();
     }
 
     public Task<Void> deleteCantoConRespaldo(Canto canto, String eliminadoPorUid) {
@@ -72,11 +106,11 @@ public class CantosRepository {
         return database.getReference().updateChildren(updates);
     }
 
-    public Task<DataSnapshot> getMomentos() {
-        return momentosRef.get();
+    public DatabaseReference getMomentosRef() {
+        return momentosRef;
     }
 
-    public Task<DataSnapshot> getTiempos() {
-        return tiemposRef.get();
+    public DatabaseReference getTiemposRef() {
+        return tiemposRef;
     }
 }

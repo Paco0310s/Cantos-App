@@ -1,9 +1,11 @@
 package com.pacosotelo.coro.modelos;
 
+import com.google.firebase.database.IgnoreExtraProperties;
+
 import java.io.Serializable;
 import java.util.ArrayList;
-import java.util.List;
 
+@IgnoreExtraProperties
 public class Canto implements Serializable {
     private String id;
     private String nombre;
@@ -17,8 +19,6 @@ public class Canto implements Serializable {
     private String creado_por;
     private String modificado_por;
     private String eliminado_por;
-    private boolean publico;
-    private boolean visible;
 
     private String app;
 
@@ -109,28 +109,12 @@ public class Canto implements Serializable {
         this.eliminado_por = eliminado_por;
     }
 
-    public boolean isVisible() {
-        return visible;
-    }
-
-    public void setVisible(boolean visible) {
-        this.visible = visible;
-    }
-
     public String getFecha_eliminacion() {
         return fecha_eliminacion;
     }
 
     public void setFecha_eliminacion(String fecha_eliminacion) {
         this.fecha_eliminacion = fecha_eliminacion;
-    }
-
-    public boolean isPublico() {
-        return publico;
-    }
-
-    public void setPublico(boolean publico) {
-        this.publico = publico;
     }
 
     public String getAutor() {
@@ -151,7 +135,7 @@ public class Canto implements Serializable {
 
     @Override
     public String toString() {
-        return nombre;
+        return nombre != null ? nombre : "";
     }
 
     public String getApp() {

@@ -16,6 +16,8 @@ public class MyFirebaseApp extends Application {
         super.onCreate();
 
         FirebaseDatabase.getInstance().setPersistenceEnabled(true);
+        FirebaseDatabase.getInstance().getReference("constantes").child("mantenimiento").keepSynced(true);
+        FirebaseDatabase.getInstance().getReference("constantes").child("version").keepSynced(true);
         FirebaseDatabase.getInstance().getReference("momentos").keepSynced(true);
         FirebaseDatabase.getInstance().getReference("tiempos").keepSynced(true);
         FirebaseMessaging.getInstance().subscribeToTopic("general");

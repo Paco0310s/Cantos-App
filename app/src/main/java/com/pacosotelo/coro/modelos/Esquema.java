@@ -1,10 +1,12 @@
 package com.pacosotelo.coro.modelos;
 
 import com.google.firebase.database.Exclude;
+import com.google.firebase.database.IgnoreExtraProperties;
 import java.io.Serializable;
 import java.util.ArrayList;
 import java.util.List;
 
+@IgnoreExtraProperties
 public class Esquema implements Serializable {
     private String id;
     private String nombre;

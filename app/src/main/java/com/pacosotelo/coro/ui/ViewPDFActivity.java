@@ -22,6 +22,7 @@ import android.view.Menu;
 import android.view.MenuItem;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.WindowManager;
 import android.widget.ImageView;
 import android.widget.ProgressBar;
 import android.widget.Toast;
@@ -49,6 +50,7 @@ public class ViewPDFActivity extends AppCompatActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         EdgeToEdgeHelper.enableForDarkToolbar(this);
         setContentView(R.layout.activity_viewpdf);
         EdgeToEdgeHelper.applyToolbarInsets(this, R.id.appBarLayout, false);
@@ -77,19 +79,22 @@ public class ViewPDFActivity extends AppCompatActivity {
         rvPdfPages.setAdapter(adapter);
 
         Bundle bundle = getIntent().getExtras();
-        if (bundle != null) {
-            String path = bundle.getString("path", "");
-            file = new File(path);
+        String path = bundle != null ? bundle.getString("path", "") : "";
+        if (path == null || path.trim().isEmpty()) {
+            Toast.makeText(this, "No se encontró el archivo", Toast.LENGTH_SHORT).show();
+            regresar();
+            return;
+        }
 
-            if (file.exists()) {
-                if (actionBar != null) {
-                    actionBar.setTitle(file.getName().replace(".pdf", ""));
-                }
-                cargarPdfNativo(file, adapter);
-            } else {
-                Toast.makeText(this, "No se encontró el archivo", Toast.LENGTH_SHORT).show();
-                regresar();
+        file = new File(path);
+        if (file.exists()) {
+            if (actionBar != null) {
+                actionBar.setTitle(file.getName().replace(".pdf", ""));
             }
+            cargarPdfNativo(file, adapter);
+        } else {
+            Toast.makeText(this, "No se encontró el archivo", Toast.LENGTH_SHORT).show();
+            regresar();
         }
     }
 
@@ -101,6 +106,10 @@ public class ViewPDFActivity extends AppCompatActivity {
                  PdfRenderer renderer = new PdfRenderer(pfd)) {
                 int pageCount = renderer.getPageCount();
                 for (int i = 0; i < pageCount; i++) {
+                    if (Thread.currentThread().isInterrupted() || isFinishing() || isDestroyed()) {
+                        reciclarBitmaps(rendered);
+                        return;
+                    }
                     try (PdfRenderer.Page page = renderer.openPage(i)) {
                         int targetWidth = Math.max(1, page.getWidth() * 2);
                         int targetHeight = Math.max(1, page.getHeight() * 2);
@@ -116,7 +125,8 @@ public class ViewPDFActivity extends AppCompatActivity {
                         rendered.add(bitmap);
                     }
                 }
-            } catch (Exception e) {
+            } catch (Exception | OutOfMemoryError e) {
+                reciclarBitmaps(rendered);
                 Log.e(TAG, "Error renderizando PDF", e);
                 runOnUiThread(() -> {
                     if (!isFinishing() && !isDestroyed()) {
@@ -129,13 +139,11 @@ public class ViewPDFActivity extends AppCompatActivity {
 
             runOnUiThread(() -> {
                 if (isFinishing() || isDestroyed()) {
-                    for (Bitmap b : rendered) {
-                        if (!b.isRecycled()) b.recycle();
-                    }
+                    reciclarBitmaps(rendered);
                     return;
                 }
                 pbPdfCargando.setVisibility(View.GONE);
-                pageBitmaps.clear();
+                reciclarBitmaps(pageBitmaps);
                 pageBitmaps.addAll(rendered);
                 adapter.notifyDataSetChanged();
             });
@@ -190,16 +198,20 @@ public class ViewPDFActivity extends AppCompatActivity {
         Transiciones.right(this);
     }
 
-    @Override
-    protected void onDestroy() {
-        super.onDestroy();
-        pdfExecutor.shutdownNow();
-        for (Bitmap bitmap : pageBitmaps) {
+    private static void reciclarBitmaps(List<Bitmap> bitmaps) {
+        for (Bitmap bitmap : bitmaps) {
             if (bitmap != null && !bitmap.isRecycled()) {
                 bitmap.recycle();
             }
         }
-        pageBitmaps.clear();
+        bitmaps.clear();
+    }
+
+    @Override
+    protected void onDestroy() {
+        super.onDestroy();
+        pdfExecutor.shutdownNow();
+        reciclarBitmaps(pageBitmaps);
     }
 
     private static class PdfPagesAdapter extends RecyclerView.Adapter<PdfPagesAdapter.PageViewHolder> {

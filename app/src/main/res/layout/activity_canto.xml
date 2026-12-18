@@ -137,6 +137,13 @@
                         android:textColor="@color/card_title_color"
                         android:textSize="16sp" />
 
+                    <com.pacosotelo.coro.tools.ChordProView
+                        android:id="@+id/chordProView"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:paddingBottom="12dp"
+                        android:visibility="gone" />
+
                 </LinearLayout>
 
             </com.google.android.material.card.MaterialCardView>

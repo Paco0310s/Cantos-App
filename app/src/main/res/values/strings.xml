@@ -143,6 +143,7 @@
     <string name="msg_error_guardar_esquema">Error al guardar esquema: %1$s</string>
     <string name="titulo_modificar_esquema">Modificar Esquema</string>
     <string name="msg_no_eliminar_esquema">No puede eliminar este esquema</string>
+    <string name="msg_no_modificar_esquema">No puedes modificar este esquema</string>
     <string name="titulo_confirmar">Confirmar</string>
     <string name="msg_eliminar_esquema">¿Estás seguro de que deseas eliminar este esquema?\n\nEsta acción es permanente y no se podrá recuperar. Los cantos seguirán guardados en Mis Cantos.</string>
     <string name="btn_si">SI</string>
@@ -181,4 +182,5 @@
     <string name="msg_notificacion_enviada">Notificación enviada correctamente</string>
     <string name="tamano_letra">Tamaño de letra</string>
     <string name="transportar_tono">Transportar tono</string>
+    <string name="formato_info_app">© Paco Sotelo 2026\nPara el mundo, desde 2021\n\nCréditos:\nLogo: Santiago Romo\n\nVersión: %1$s</string>
 </resources>

@@ -104,7 +104,8 @@ public class AdaptadorGrupos extends RecyclerView.Adapter<AdaptadorGrupos.ViewHo
             }
 
             if (switchActivo != null) {
-                boolean isActive = grupo.getUuid() != null && grupo.getUuid().equals(Constantes.GRUPO_SELECCIONADO);
+                String grupoActivo = GrupoActivoManager.getCached(contexto);
+                boolean isActive = grupo.getUuid() != null && grupo.getUuid().equals(grupoActivo);
                 switchActivo.setChecked(isActive);
                 // Si ya está activo, no permitimos apagarlo desde aquí (funciona como RadioButton)
                 // Se desactivará solo cuando se active otro

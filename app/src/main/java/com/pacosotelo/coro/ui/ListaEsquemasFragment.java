@@ -35,38 +35,22 @@ import com.google.android.material.textfield.TextInputEditText;
 import com.google.android.material.textfield.TextInputLayout;
 import com.google.firebase.auth.FirebaseAuth;
 import com.google.firebase.auth.FirebaseUser;
-import java.util.UUID;
-import java.util.Random;
-import java.util.ArrayList;
-import com.google.firebase.auth.FirebaseAuth;
-import com.google.firebase.database.DataSnapshot;
-import com.google.firebase.database.DatabaseError;
-import com.google.firebase.database.DatabaseReference;
-import com.google.firebase.database.FirebaseDatabase;
-import com.google.firebase.database.ValueEventListener;
 import com.pacosotelo.coro.R;
 import com.pacosotelo.coro.modelos.Esquema;
-import com.pacosotelo.coro.modelos.Grupo;
-import com.pacosotelo.coro.modelos.Usuario;
 import com.pacosotelo.coro.tools.AdaptadorEsquemas;
-import com.pacosotelo.coro.tools.Constantes;
+import com.pacosotelo.coro.tools.GrupoActivoManager;
 import com.pacosotelo.coro.tools.MenuHelper;
+import com.pacosotelo.coro.tools.TextoHelper;
 import com.pacosotelo.coro.tools.Transiciones;
 import androidx.lifecycle.ViewModelProvider;
 import com.pacosotelo.coro.viewmodel.CantosViewModel;
 import com.pacosotelo.coro.viewmodel.EsquemasViewModel;
 import com.pacosotelo.coro.viewmodel.GruposViewModel;
 
-import java.text.Normalizer;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.List;
-import java.util.Objects;
-import java.util.regex.Pattern;
-import java.util.stream.Collectors;
 
 public class ListaEsquemasFragment extends Fragment {
-    private static final Pattern DIACRITICS_PATTERN = Pattern.compile("[\\p{InCombiningDiacriticalMarks}]");
     private List<Esquema> listaEsquemas = new ArrayList<>();
     private List<Esquema> listaRespaldo = new ArrayList<>();
     private RecyclerView rvEsquemas;
@@ -90,7 +74,7 @@ public class ListaEsquemasFragment extends Fragment {
     @Override
     public void onResume() {
         super.onResume();
-        if (Constantes.GRUPO_SELECCIONADO != null && !Constantes.GRUPO_SELECCIONADO.trim().isEmpty()) {
+        if (!GrupoActivoManager.getCached(getContext()).isEmpty()) {
             cargarEsquemas();
         } else {
             inicializarFirebase();
@@ -101,6 +85,15 @@ public class ListaEsquemasFragment extends Fragment {
     private boolean isLoadingCantos = true;
 
     private void actualizarEstadoCarga() {
+        boolean sinGrupoVisible = noGroupContainerEsquemas != null && noGroupContainerEsquemas.getVisibility() == View.VISIBLE;
+        if (sinGrupoVisible) {
+            if (shimmerEsquemas != null) {
+                shimmerEsquemas.stopShimmer();
+                shimmerEsquemas.setVisibility(View.GONE);
+            }
+            if (rvEsquemas != null) rvEsquemas.setVisibility(View.GONE);
+            return;
+        }
         if (isLoadingEsquemas || isLoadingCantos) {
             if (shimmerEsquemas != null) {
                 shimmerEsquemas.setVisibility(View.VISIBLE);
@@ -126,15 +119,15 @@ public class ListaEsquemasFragment extends Fragment {
         shimmerEsquemas = root.findViewById(R.id.shimmerEsquemas);
 
         this.fabNuevo = root.findViewById(R.id.fabNuevoEsquema);
-        this.fabNuevo.setOnClickListener(v -> {
-            // Verificar que el usuario tenga un grupo seleccionado antes de permitir crear un esquema
-            if (Constantes.GRUPO_SELECCIONADO == null || Constantes.GRUPO_SELECCIONADO.trim().isEmpty()) {
+        this.fabNuevo.setOnClickListener(v -> GrupoActivoManager.resolveGrupoActivo(getContext(), resolved -> {
+            if (!isAdded()) return;
+            if (resolved.isEmpty()) {
                 accionPendienteNuevoEsquema = true;
                 MenuHelper.mostrarDialogoRequiereGrupo(requireActivity(), gruposViewModel, () -> accionPendienteNuevoEsquema = false);
             } else {
                 nuevoEsquema();
             }
-        });
+        }));
 
         noGroupContainerEsquemas = root.findViewById(R.id.no_group_container_esquemas);
         tvNoGroupEsquemas = root.findViewById(R.id.tvNoGroupEsquemas);
@@ -167,8 +160,7 @@ public class ListaEsquemasFragment extends Fragment {
         gruposViewModel.getGroupOperationSuccess().observe(getViewLifecycleOwner(), success -> {
             if (Boolean.TRUE.equals(success)
                     && accionPendienteNuevoEsquema
-                    && Constantes.GRUPO_SELECCIONADO != null
-                    && !Constantes.GRUPO_SELECCIONADO.trim().isEmpty()) {
+                    && !GrupoActivoManager.getCached(getContext()).isEmpty()) {
                 accionPendienteNuevoEsquema = false;
                 gruposViewModel.clearGroupOperationSuccess();
                 nuevoEsquema();
@@ -196,42 +188,54 @@ public class ListaEsquemasFragment extends Fragment {
 
         esquemasViewModel.getErrorMessage().observe(getViewLifecycleOwner(), error -> {
             if (error != null && !error.isEmpty()) {
+                esquemasViewModel.clearErrorMessage();
                 Toast.makeText(getActivity(), error, Toast.LENGTH_SHORT).show();
-            }
-        });
-
-        esquemasViewModel.getEsquemas().observe(getViewLifecycleOwner(), esquemas -> {
-            listaRespaldo.clear();
-            listaRespaldo.addAll(esquemas);
-            
-            // Si ya llegaron los cantos o al menos ya tenemos respuesta del servidor, armamos la lista.
-            if (adapter != null && cantosViewModel.getCantos().getValue() != null) {
-                adapter.actualizarLista(new ArrayList<>(esquemas));
-            }
-        });
-
-        cantosViewModel.getCantos().observe(getViewLifecycleOwner(), cantos -> {
-            if (adapter != null) {
-                adapter.actualizarCantosGlobales(cantos);
-                // Una vez que llegan los cantos, si ya teníamos los esquemas listos, los dibujamos
-                if (esquemasViewModel.getEsquemas().getValue() != null) {
-                    adapter.actualizarLista(new ArrayList<>(esquemasViewModel.getEsquemas().getValue()));
-                }
             }
         });
 
         listaEsquemas = new ArrayList<>();
         listaRespaldo = new ArrayList<>();
 
-        adapter = new AdaptadorEsquemas(listaEsquemas, getActivity(), cantosViewModel);
+        adapter = new AdaptadorEsquemas(listaEsquemas, getActivity());
         rvEsquemas.setHasFixedSize(true);
         rvEsquemas.setLayoutManager(new LinearLayoutManager(getActivity()));
         rvEsquemas.setAdapter(adapter);
 
+        esquemasViewModel.getEsquemas().observe(getViewLifecycleOwner(), esquemas -> {
+            listaRespaldo.clear();
+            if (esquemas != null) {
+                listaRespaldo.addAll(esquemas);
+            }
+            boolean sinGrupoVisible = noGroupContainerEsquemas != null && noGroupContainerEsquemas.getVisibility() == View.VISIBLE;
+            if (sinGrupoVisible) {
+                adapter.actualizarLista(new ArrayList<>());
+                return;
+            }
+            // Si ya llegaron los cantos o al menos ya tenemos respuesta del servidor, armamos la lista.
+            if (esquemas != null && cantosViewModel.getCantos().getValue() != null) {
+                adapter.actualizarLista(new ArrayList<>(esquemas));
+            }
+        });
+
+        cantosViewModel.getCantos().observe(getViewLifecycleOwner(), cantos -> {
+            adapter.actualizarCantosGlobales(cantos);
+            boolean sinGrupoVisible = noGroupContainerEsquemas != null && noGroupContainerEsquemas.getVisibility() == View.VISIBLE;
+            if (sinGrupoVisible) {
+                adapter.actualizarLista(new ArrayList<>());
+                return;
+            }
+            // Una vez que llegan los cantos, si ya teníamos los esquemas listos, los dibujamos
+            if (esquemasViewModel.getEsquemas().getValue() != null) {
+                adapter.actualizarLista(new ArrayList<>(esquemasViewModel.getEsquemas().getValue()));
+            }
+        });
+
         gruposViewModel.getUsuarioLiveData().observe(getViewLifecycleOwner(), u -> {
             if (u != null) {
-                Constantes.usuario = u;
-                if (u.getGrupos() == null || u.getGrupos().isEmpty() || u.getGrupoActual() == null || u.getGrupoActual().isEmpty()) {
+                String grupoActivo = u.getGrupoActual() != null ? u.getGrupoActual().trim() : "";
+                if (grupoActivo.isEmpty()) {
+                    listaRespaldo.clear();
+                    adapter.actualizarLista(new ArrayList<>());
                     noGroupContainerEsquemas.setVisibility(View.VISIBLE);
                     if (btnRepertorioRapidoEsquemas != null) btnRepertorioRapidoEsquemas.setEnabled(true);
                     rvEsquemas.setVisibility(View.GONE);
@@ -240,12 +244,10 @@ public class ListaEsquemasFragment extends Fragment {
                         shimmerEsquemas.stopShimmer();
                         shimmerEsquemas.setVisibility(View.GONE);
                     }
-                    Constantes.GRUPO_SELECCIONADO = null;
                 } else {
                     noGroupContainerEsquemas.setVisibility(View.GONE);
-                    rvEsquemas.setVisibility(View.VISIBLE);
                     fabNuevo.setVisibility(View.VISIBLE);
-                    Constantes.GRUPO_SELECCIONADO = u.getGrupoActual();
+                    actualizarEstadoCarga();
                     cargarEsquemas();
                 }
             }
@@ -261,8 +263,10 @@ public class ListaEsquemasFragment extends Fragment {
         MenuItem item = menu.findItem(R.id.buscar);
 
         SearchView buscador = (SearchView) item.getActionView();
-        buscador.setOnQueryTextListener(oyente);
-        buscador.setQueryHint(getString(R.string.buscar));
+        if (buscador != null) {
+            buscador.setOnQueryTextListener(oyente);
+            buscador.setQueryHint(getString(R.string.buscar));
+        }
 
         super.onCreateOptionsMenu(menu, inflater);
     }
@@ -295,11 +299,10 @@ public class ListaEsquemasFragment extends Fragment {
     }
 
     private void cargarEsquemas() {
-        if (Constantes.GRUPO_SELECCIONADO == null) {
+        final String grupoSeleccionado = GrupoActivoManager.getCached(getContext());
+        if (grupoSeleccionado.isEmpty()) {
             return;
         }
-
-        final String grupoSeleccionado = Constantes.GRUPO_SELECCIONADO.trim();
 
         // Forzar siempre la carga de cantos del grupo actual para asegurarnos 
         // de que no se crucen los cantos si el usuario cambia de grupo
@@ -318,20 +321,12 @@ public class ListaEsquemasFragment extends Fragment {
 
     private void nuevoEsquema() {
         Activity activity = getActivity();
+        if (activity == null) return;
 
         Intent i = new Intent(activity, NuevoEsquemaActivity.class);
-        i.putExtra("getTipo", 0);
         startActivity(i);
 
-        assert activity != null;
-
         Transiciones.left(activity);
-    }
-
-    public static String quitaDiacriticos(String s) {
-        if (s == null) return "";
-        String normalized = Normalizer.normalize(s, Normalizer.Form.NFD);
-        return DIACRITICS_PATTERN.matcher(normalized).replaceAll("");
     }
 
     SearchView.OnQueryTextListener oyente = new SearchView.OnQueryTextListener() {
@@ -342,7 +337,7 @@ public class ListaEsquemasFragment extends Fragment {
 
         @Override
         public boolean onQueryTextChange(String s) {
-            final String q = quitaDiacriticos(s != null ? s.trim().toLowerCase() : "");
+            final String q = TextoHelper.quitaDiacriticos(s != null ? s.trim().toLowerCase() : "");
             List<Esquema> listaFiltrada = new ArrayList<>();
 
             if (q.isEmpty()) {
@@ -350,7 +345,7 @@ public class ListaEsquemasFragment extends Fragment {
             } else {
                 for (Esquema z : listaRespaldo) {
                     if (z != null && z.getNombre() != null
-                            && quitaDiacriticos(z.getNombre().toLowerCase()).contains(q)) {
+                            && TextoHelper.quitaDiacriticos(z.getNombre().toLowerCase()).contains(q)) {
                         listaFiltrada.add(z);
                     }
                 }

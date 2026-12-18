@@ -8,13 +8,9 @@ import com.pacosotelo.coro.modelos.Canto;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
-import java.io.BufferedReader;
-import java.io.InputStream;
-import java.io.InputStreamReader;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.net.URLEncoder;
-import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
@@ -128,10 +124,10 @@ public final class CantosPublicosClient {
 
             int status = conn.getResponseCode();
             if (status >= 200 && status < 300) {
-                return readStream(conn.getInputStream());
+                return NetworkHelper.readStream(conn.getInputStream());
             }
 
-            String errBody = readStream(conn.getErrorStream());
+            String errBody = NetworkHelper.readStream(conn.getErrorStream());
             throw new IllegalStateException("HTTP " + status + (errBody.isEmpty() ? "" : ": " + errBody));
         } finally {
             if (conn != null) {
@@ -140,17 +136,8 @@ public final class CantosPublicosClient {
         }
     }
 
-    private static String readStream(InputStream stream) {
-        if (stream == null) return "";
-        StringBuilder sb = new StringBuilder();
-        try (BufferedReader br = new BufferedReader(new InputStreamReader(stream, StandardCharsets.UTF_8))) {
-            String line;
-            while ((line = br.readLine()) != null) {
-                sb.append(line);
-            }
-        } catch (Exception ignored) {
-        }
-        return sb.toString();
+    private static String optCleanString(JSONObject obj, String key) {
+        return (obj == null || obj.isNull(key)) ? "" : obj.optString(key, "");
     }
 
     private static List<FiltroOpcion> parseFiltros(JSONArray arr) {
@@ -159,7 +146,7 @@ public final class CantosPublicosClient {
         for (int i = 0; i < arr.length(); i++) {
             JSONObject obj = arr.optJSONObject(i);
             if (obj == null) continue;
-            String valor = obj.optString("valor", "").trim();
+            String valor = optCleanString(obj, "valor").trim();
             int conteo = obj.optInt("conteo", 0);
             if (!valor.isEmpty()) {
                 list.add(new FiltroOpcion(valor, conteo));
@@ -176,19 +163,17 @@ public final class CantosPublicosClient {
             if (obj == null) continue;
 
             Canto c = new Canto();
-            c.setId(obj.optString("id", ""));
-            c.setNombre(obj.optString("nombre", ""));
-            c.setLetra(obj.optString("letra", ""));
-            c.setAutor(obj.optString("autor", ""));
-            c.setTono(obj.optString("tono", ""));
-            c.setGrupo_id(obj.optString("grupo_id", ""));
-            c.setApp(obj.optString("app", ""));
-            c.setFecha_creacion(obj.optString("fecha_creacion", ""));
-            c.setFecha_modificacion(obj.optString("fecha_modificacion", ""));
-            c.setCreado_por(obj.optString("creado_por", ""));
-            c.setModificado_por(obj.optString("modificado_por", ""));
-            c.setPublico(obj.optBoolean("publico", true));
-            c.setVisible(obj.optBoolean("visible", true));
+            c.setId(optCleanString(obj, "id"));
+            c.setNombre(optCleanString(obj, "nombre"));
+            c.setLetra(optCleanString(obj, "letra"));
+            c.setAutor(optCleanString(obj, "autor"));
+            c.setTono(optCleanString(obj, "tono"));
+            c.setGrupo_id(optCleanString(obj, "grupo_id"));
+            c.setApp(optCleanString(obj, "app"));
+            c.setFecha_creacion(optCleanString(obj, "fecha_creacion"));
+            c.setFecha_modificacion(optCleanString(obj, "fecha_modificacion"));
+            c.setCreado_por(optCleanString(obj, "creado_por"));
+            c.setModificado_por(optCleanString(obj, "modificado_por"));
             c.setMomentos(parseStringList(obj.optJSONArray("momentos")));
             c.setTiempos(parseStringList(obj.optJSONArray("tiempos")));
 
@@ -203,7 +188,7 @@ public final class CantosPublicosClient {
         ArrayList<String> result = new ArrayList<>();
         if (arr == null) return result;
         for (int i = 0; i < arr.length(); i++) {
-            String val = arr.optString(i, "").trim();
+            String val = arr.isNull(i) ? "" : arr.optString(i, "").trim();
             if (!val.isEmpty()) {
                 result.add(val);
             }

@@ -22,4 +22,9 @@
         android:icon="@drawable/ic_notes"
         app:showAsAction="ifRoom" />
 
+    <item
+        android:id="@+id/convertirChordPro"
+        android:title="Convertir a ChordPro"
+        app:showAsAction="never" />
+
 </menu>

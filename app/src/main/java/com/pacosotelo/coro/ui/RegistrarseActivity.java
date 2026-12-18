@@ -38,11 +38,12 @@ public class RegistrarseActivity extends AppCompatActivity {
         binding.tvYaTengoCuenta.setOnClickListener(v -> regresar());
 
         authViewModel.getIsLoading().observe(this, isLoading -> {
-            binding.bRegistrarse.setEnabled(!isLoading);
+            binding.bRegistrarse.setEnabled(!Boolean.TRUE.equals(isLoading));
         });
 
         authViewModel.getErrorMessage().observe(this, error -> {
             if (error != null && !error.isEmpty()) {
+                authViewModel.clearErrorMessage();
                 Toast.makeText(this, error, Toast.LENGTH_SHORT).show();
             }
         });
@@ -71,7 +72,7 @@ public class RegistrarseActivity extends AppCompatActivity {
     public void registrarse() {
         String nombre = Objects.requireNonNull(binding.etNombre.getText()).toString().trim();
         String email = Objects.requireNonNull(binding.etCorreo.getText()).toString().trim();
-        String pass = Objects.requireNonNull(binding.etPass.getText()).toString().trim();
+        String pass = Objects.requireNonNull(binding.etPass.getText()).toString();
 
         if (TextUtils.isEmpty(nombre)) {
             Toast.makeText(this, "Introduce tu nombre", Toast.LENGTH_SHORT).show();

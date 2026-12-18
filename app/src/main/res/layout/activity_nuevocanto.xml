@@ -143,7 +143,7 @@
                         android:layout_height="wrap_content"
                         android:layout_marginTop="14dp"
                         android:hint="@string/letra"
-                        app:helperText="💡 Tip: Encierra los acordes entre comillas simples (ej. 'DO') para resaltarlos."
+                        app:helperText="💡 Tip: Usa 'DO' o formato ChordPro ([DO], [Am], {c: Coro}) para resaltar acordes."
                         app:helperTextTextColor="@color/tag_momento_text_color">
 
                         <com.google.android.material.textfield.TextInputEditText

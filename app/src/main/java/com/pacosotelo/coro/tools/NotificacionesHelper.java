@@ -16,9 +16,6 @@ import com.pacosotelo.coro.R;
 
 import org.json.JSONObject;
 
-import java.io.BufferedReader;
-import java.io.InputStream;
-import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
@@ -155,7 +152,7 @@ public final class NotificacionesHelper {
                 return null;
             }
 
-            String body = leerStream(conn.getErrorStream());
+            String body = NetworkHelper.readStream(conn.getErrorStream());
             if (!body.isEmpty()) {
                 try {
                     JSONObject errJson = new JSONObject(body);
@@ -173,18 +170,5 @@ public final class NotificacionesHelper {
                 conn.disconnect();
             }
         }
-    }
-
-    private static String leerStream(InputStream stream) {
-        if (stream == null) return "";
-        StringBuilder sb = new StringBuilder();
-        try (BufferedReader br = new BufferedReader(new InputStreamReader(stream, StandardCharsets.UTF_8))) {
-            String line;
-            while ((line = br.readLine()) != null) {
-                sb.append(line);
-            }
-        } catch (Exception ignored) {
-        }
-        return sb.toString();
     }
 }

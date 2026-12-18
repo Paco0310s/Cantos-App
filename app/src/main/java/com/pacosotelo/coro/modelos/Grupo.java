@@ -1,8 +1,10 @@
 package com.pacosotelo.coro.modelos;
 
-import java.io.Serializable;
-import java.util.ArrayList;
+import com.google.firebase.database.IgnoreExtraProperties;
 
+import java.io.Serializable;
+
+@IgnoreExtraProperties
 public class Grupo implements Serializable {
     private String uuid;
     private String nombre;

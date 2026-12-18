@@ -37,14 +37,15 @@ import com.google.android.play.core.review.ReviewInfo;
 import com.google.android.play.core.review.ReviewManager;
 import com.google.android.play.core.review.ReviewManagerFactory;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
-import com.google.firebase.database.FirebaseDatabase;
-import com.google.firebase.messaging.FirebaseMessaging;
+import com.google.firebase.auth.FirebaseAuth;
+import com.google.firebase.auth.FirebaseUser;
 import com.pacosotelo.coro.R;
 import com.pacosotelo.coro.databinding.ActivityMenuLateralBinding;
 import com.pacosotelo.coro.modelos.Usuario;
 import com.pacosotelo.coro.tools.Constantes;
 import com.pacosotelo.coro.tools.EdgeToEdgeHelper;
 import com.pacosotelo.coro.tools.FavoritosManager;
+import com.pacosotelo.coro.tools.GrupoActivoManager;
 import com.pacosotelo.coro.tools.MenuHelper;
 import com.pacosotelo.coro.tools.NotificacionesHelper;
 import com.pacosotelo.coro.tools.Transiciones;
@@ -104,6 +105,34 @@ public class MenuLateralActivity extends AppCompatActivity {
         super.onCreate(savedInstanceState);
         EdgeToEdgeHelper.enableForDarkBars(this);
 
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            usuario = this.getIntent().getSerializableExtra("usuario", Usuario.class);
+        } else {
+            usuario = (Usuario) this.getIntent().getSerializableExtra("usuario");
+        }
+
+        FirebaseUser firebaseUser = FirebaseAuth.getInstance().getCurrentUser();
+        final boolean isGuest = getIntent().getBooleanExtra("guest", false) || firebaseUser == null || FavoritosManager.isGuest();
+
+        if (!isGuest) {
+            if (usuario == null) {
+                usuario = new Usuario();
+                usuario.setUid(firebaseUser.getUid());
+                usuario.setEmail(firebaseUser.getEmail() != null ? firebaseUser.getEmail() : "");
+                usuario.setNombre(firebaseUser.getDisplayName() != null ? firebaseUser.getDisplayName() : "");
+            } else if (usuario.getUid() == null || usuario.getUid().trim().isEmpty()) {
+                usuario.setUid(firebaseUser.getUid());
+            }
+
+            // Restaurar caché antes de inflar fragments; solo usar el Intent en arranque limpio sin caché
+            if (savedInstanceState == null && GrupoActivoManager.getCached(this).isEmpty()) {
+                GrupoActivoManager.normalizarYSincronizar(this, usuario, false);
+            }
+            GrupoActivoManager.keepUserSynced(usuario.getUid(), true);
+        } else {
+            GrupoActivoManager.clear(this);
+        }
+
         ActivityMenuLateralBinding binding = ActivityMenuLateralBinding.inflate(getLayoutInflater());
         setContentView(binding.getRoot());
 
@@ -117,20 +146,13 @@ public class MenuLateralActivity extends AppCompatActivity {
                 findViewById(R.id.content_menu_lateral),
                 navigationView
         );
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            usuario = this.getIntent().getSerializableExtra("usuario", Usuario.class);
-        } else {
-            usuario = (Usuario) this.getIntent().getSerializableExtra("usuario");
-        }
-
-        final boolean isGuest = getIntent().getBooleanExtra("guest", false) || usuario == null || FavoritosManager.isGuest();
 
         mAppBarConfiguration = new AppBarConfiguration.Builder(
                 R.id.nav_listaCantos, R.id.nav_listaTodosCantos, R.id.nav_favoritos, R.id.nav_listaGrupos, R.id.nav_listaEsquemas, R.id.nav_afinador)
                 .setOpenableLayout(drawer)
                 .build();
         navController = Navigation.findNavController(this, R.id.nav_host_fragment_content_menu_lateral);
-        if (isGuest) {
+        if (isGuest && savedInstanceState == null) {
             NavGraph navGraph = navController.getNavInflater().inflate(R.navigation.mobile_navigation);
             navGraph.setStartDestination(R.id.nav_listaTodosCantos);
             navController.setGraph(navGraph);
@@ -177,7 +199,6 @@ public class MenuLateralActivity extends AppCompatActivity {
 
 
         View header = navigationView.getHeaderView(0);
-        header.findViewById(R.id.header_title);
         TextView tvNameUser = header.findViewById(R.id.tvUser);
         TextView tvEmailUser = header.findViewById(R.id.tvEmailUser);
         civFoto = header.findViewById(R.id.civPhotoUser);
@@ -201,8 +222,9 @@ public class MenuLateralActivity extends AppCompatActivity {
         });
 
         if (!isGuest && usuario != null) {
-            Constantes.usuario = usuario;
-            Constantes.GRUPO_SELECCIONADO = usuario.getGrupoActual() != null ? usuario.getGrupoActual() : "";
+            if (Constantes.usuario == null || !usuario.getUid().equals(Constantes.usuario.getUid())) {
+                Constantes.usuario = usuario;
+            }
 
             tvNameUser.setText(usuario.getNombre());
             tvEmailUser.setText(usuario.getEmail());
@@ -218,13 +240,38 @@ public class MenuLateralActivity extends AppCompatActivity {
                 notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS);
             }
 
+            gruposViewModel.getUsuarioLiveData().observe(this, u -> {
+                if (u != null) {
+                    usuario = u;
+                    if (u.getNombre() != null && !u.getNombre().isEmpty()) {
+                        tvNameUser.setText(u.getNombre());
+                    }
+                    if (u.getEmail() != null && !u.getEmail().isEmpty()) {
+                        tvEmailUser.setText(u.getEmail());
+                    }
+                    String updatedFoto = u.getFoto();
+                    if (updatedFoto != null && !updatedFoto.isEmpty()) {
+                        Picasso.get().load(updatedFoto).into(civFoto);
+                    }
+                    suscribirAGruposUsuario(u);
+                }
+            });
+
+            gruposViewModel.getIsAdminApp().observe(this, esAdminApp -> {
+                if (navigationView == null) return;
+                MenuItem secAdmin = navigationView.getMenu().findItem(R.id.nav_section_admin);
+                if (secAdmin != null) {
+                    secAdmin.setVisible(Boolean.TRUE.equals(esAdminApp));
+                }
+            });
+
             suscribirAGruposUsuario(usuario);
             if (usuario.getUid() != null && !usuario.getUid().isEmpty()) {
-                verificarAdminApp(usuario.getUid());
+                gruposViewModel.startListeningUsuario(usuario.getUid());
+                gruposViewModel.verificarAdminApp(usuario.getUid());
             }
         } else {
-            Constantes.usuario = null;
-            Constantes.GRUPO_SELECCIONADO = "";
+            GrupoActivoManager.clear(this);
             usuario = new Usuario();
             tvNameUser.setText("Invitado");
             tvEmailUser.setText("Modo público • Toca para iniciar sesión");
@@ -232,7 +279,9 @@ public class MenuLateralActivity extends AppCompatActivity {
             civFoto.setOnClickListener(v -> irALogin());
         }
 
-        checkInAppReview();
+        if (savedInstanceState == null) {
+            checkInAppReview();
+        }
     }
 
     private void checkInAppReview() {
@@ -245,6 +294,7 @@ public class MenuLateralActivity extends AppCompatActivity {
             ReviewManager manager = ReviewManagerFactory.create(this);
             Task<ReviewInfo> request = manager.requestReviewFlow();
             request.addOnCompleteListener(task -> {
+                if (isFinishing() || isDestroyed()) return;
                 if (task.isSuccessful()) {
                     ReviewInfo reviewInfo = task.getResult();
                     Task<Void> flow = manager.launchReviewFlow(this, reviewInfo);
@@ -256,10 +306,6 @@ public class MenuLateralActivity extends AppCompatActivity {
         }
     }
 
-    private void toggleTheme() {
-        MenuHelper.toggleTheme(this);
-    }
-
     private void irALogin() {
         Intent i = new Intent(this, LoginActivity.class);
         startActivity(i);
@@ -269,32 +315,12 @@ public class MenuLateralActivity extends AppCompatActivity {
 
     private void suscribirAGruposUsuario(Usuario user) {
         if (user == null) return;
-        FirebaseMessaging messaging = FirebaseMessaging.getInstance();
         if (user.getGrupos() != null) {
             for (String gUuid : user.getGrupos()) {
-                if (gUuid != null && !gUuid.trim().isEmpty()) {
-                    messaging.subscribeToTopic("grupo_" + gUuid.trim());
-                }
+                GrupoActivoManager.suscribirAGrupo(this, gUuid);
             }
         }
-        if (user.getGrupoActual() != null && !user.getGrupoActual().trim().isEmpty()) {
-            messaging.subscribeToTopic("grupo_" + user.getGrupoActual().trim());
-        }
-    }
-
-    private void verificarAdminApp(String uid) {
-        FirebaseDatabase.getInstance().getReference("constantes")
-                .child("admins_app")
-                .child(uid)
-                .get()
-                .addOnSuccessListener(snapshot -> {
-                    if (isFinishing() || isDestroyed() || navigationView == null) return;
-                    boolean esAdminApp = snapshot.exists() && Boolean.TRUE.equals(snapshot.getValue(Boolean.class));
-                    MenuItem secAdmin = navigationView.getMenu().findItem(R.id.nav_section_admin);
-                    if (secAdmin != null) {
-                        secAdmin.setVisible(esAdminApp);
-                    }
-                });
+        GrupoActivoManager.suscribirAGrupo(this, user.getGrupoActual());
     }
 
     private void mostrarDialogoRequiereCuenta() {
@@ -368,7 +394,7 @@ public class MenuLateralActivity extends AppCompatActivity {
     @Override
     public boolean onOptionsItemSelected(@NonNull MenuItem item) {
         if (item.getItemId() == R.id.action_toggle_theme) {
-            toggleTheme();
+            MenuHelper.toggleTheme(this);
             return true;
         }
         return super.onOptionsItemSelected(item);

@@ -1,6 +1,7 @@
 package com.pacosotelo.coro.ui;
 
 import android.content.Intent;
+import android.os.Build;
 import android.os.Bundle;
 import android.view.MenuItem;
 import android.view.View;
@@ -12,7 +13,9 @@ import androidx.activity.OnBackPressedCallback;
 import androidx.annotation.NonNull;
 import androidx.appcompat.app.ActionBar;
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.appcompat.widget.PopupMenu;
 import androidx.appcompat.widget.Toolbar;
+import androidx.lifecycle.ViewModelProvider;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
@@ -20,42 +23,29 @@ import com.google.android.material.button.MaterialButton;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.firebase.auth.FirebaseAuth;
 import com.google.firebase.auth.FirebaseUser;
-import com.google.firebase.database.DataSnapshot;
-import com.google.firebase.database.DatabaseError;
-import com.google.firebase.database.DatabaseReference;
-import com.google.firebase.database.FirebaseDatabase;
-import com.google.firebase.database.ValueEventListener;
-import com.google.firebase.messaging.FirebaseMessaging;
 import com.pacosotelo.coro.R;
 import com.pacosotelo.coro.modelos.Grupo;
 import com.pacosotelo.coro.modelos.Usuario;
 import com.pacosotelo.coro.tools.AdaptadorMiembros;
-import com.pacosotelo.coro.tools.Constantes;
 import com.pacosotelo.coro.tools.EdgeToEdgeHelper;
 import com.pacosotelo.coro.tools.NotificacionesHelper;
 import com.pacosotelo.coro.tools.Transiciones;
+import com.pacosotelo.coro.viewmodel.MiembrosViewModel;
 
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.Objects;
-import java.util.concurrent.atomic.AtomicInteger;
 
 public class MiembrosGrupoActivity extends AppCompatActivity {
 
     private Grupo grupo;
-    private RecyclerView rvMiembros;
     private ProgressBar pbMiembros;
     private MaterialButton bNotificarGrupo;
     private AdaptadorMiembros adaptador;
-    private List<Usuario> listaMiembros = new ArrayList<>();
-    private List<String> listaAdmins = new ArrayList<>();
+    private final List<Usuario> listaMiembros = new ArrayList<>();
+    private final List<String> listaAdmins = new ArrayList<>();
     private FirebaseUser currentUser;
-    private ValueEventListener miembrosListener;
-    private ValueEventListener adminsListener;
-    private DatabaseReference grupoMiembrosRef;
-    private DatabaseReference grupoAdminsRef;
+    private MiembrosViewModel miembrosViewModel;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -71,7 +61,11 @@ public class MiembrosGrupoActivity extends AppCompatActivity {
             }
         });
 
-        grupo = (Grupo) getIntent().getSerializableExtra("grupo");
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            grupo = getIntent().getSerializableExtra("grupo", Grupo.class);
+        } else {
+            grupo = (Grupo) getIntent().getSerializableExtra("grupo");
+        }
         if (grupo == null) {
             Toast.makeText(this, "Error al cargar el grupo", Toast.LENGTH_SHORT).show();
             regresar();
@@ -79,6 +73,7 @@ public class MiembrosGrupoActivity extends AppCompatActivity {
         }
 
         currentUser = FirebaseAuth.getInstance().getCurrentUser();
+        miembrosViewModel = new ViewModelProvider(this).get(MiembrosViewModel.class);
 
         Toolbar toolbar = findViewById(R.id.toolbar);
         setSupportActionBar(toolbar);
@@ -95,7 +90,9 @@ public class MiembrosGrupoActivity extends AppCompatActivity {
         bNotificarGrupo = findViewById(R.id.bNotificarGrupo);
 
         if (tvNombreGrupoHeader != null) tvNombreGrupoHeader.setText(grupo.getNombre());
-        if (tvCodigoGrupoHeader != null) tvCodigoGrupoHeader.setText("Código: " + (grupo.getCodigo() != null ? grupo.getCodigo() : "Sin código"));
+        if (tvCodigoGrupoHeader != null) {
+            tvCodigoGrupoHeader.setText("Código: " + (grupo.getCodigo() != null ? grupo.getCodigo() : "Sin código"));
+        }
 
         if (bCompartirCodigo != null) {
             bCompartirCodigo.setOnClickListener(v -> {
@@ -116,19 +113,58 @@ public class MiembrosGrupoActivity extends AppCompatActivity {
             actualizarVisibilidadNotificarGrupo();
         }
 
-        rvMiembros = findViewById(R.id.rvMiembros);
+        RecyclerView rvMiembros = findViewById(R.id.rvMiembros);
         pbMiembros = findViewById(R.id.pbMiembros);
 
+        String currentUid = currentUser != null ? currentUser.getUid() : null;
         rvMiembros.setLayoutManager(new LinearLayoutManager(this));
-        adaptador = new AdaptadorMiembros(
-                MiembrosGrupoActivity.this,
-                listaMiembros,
-                listaAdmins,
-                grupo.getAdmin_id()
-        );
+        adaptador = new AdaptadorMiembros(this, listaMiembros, listaAdmins, grupo.getAdmin_id(), currentUid, this::mostrarMenuOpcionesMiembro);
         rvMiembros.setAdapter(adaptador);
 
-        cargarAdminsYMiembros();
+        observarViewModel();
+        miembrosViewModel.startListening(grupo, currentUid);
+    }
+
+    private void observarViewModel() {
+        miembrosViewModel.getIsLoading().observe(this, loading -> {
+            if (pbMiembros != null) {
+                pbMiembros.setVisibility(Boolean.TRUE.equals(loading) ? View.VISIBLE : View.GONE);
+            }
+        });
+
+        miembrosViewModel.getAdmins().observe(this, admins -> {
+            listaAdmins.clear();
+            if (admins != null) {
+                listaAdmins.addAll(admins);
+            }
+            actualizarVisibilidadNotificarGrupo();
+            if (adaptador != null) {
+                adaptador.notifyDataSetChanged();
+            }
+        });
+
+        miembrosViewModel.getMiembros().observe(this, miembros -> {
+            listaMiembros.clear();
+            if (miembros != null) {
+                listaMiembros.addAll(miembros);
+            }
+            if (adaptador != null) {
+                adaptador.notifyDataSetChanged();
+            }
+        });
+
+        miembrosViewModel.getToastMessage().observe(this, msg -> {
+            if (msg != null && !msg.isEmpty()) {
+                Toast.makeText(this, msg, Toast.LENGTH_SHORT).show();
+                miembrosViewModel.clearToastMessage();
+            }
+        });
+
+        miembrosViewModel.getSalioDelGrupo().observe(this, salio -> {
+            if (Boolean.TRUE.equals(salio)) {
+                regresar();
+            }
+        });
     }
 
     private void actualizarVisibilidadNotificarGrupo() {
@@ -140,248 +176,57 @@ public class MiembrosGrupoActivity extends AppCompatActivity {
         bNotificarGrupo.setVisibility(esAdmin ? View.VISIBLE : View.GONE);
     }
 
-    private void cargarAdminsYMiembros() {
-        pbMiembros.setVisibility(View.VISIBLE);
+    private void mostrarMenuOpcionesMiembro(@NonNull View anchor, @NonNull Usuario miembro, boolean miembroEsAdmin) {
+        if (grupo == null || miembro.getUid() == null) return;
+        String currentUid = currentUser != null ? currentUser.getUid() : null;
+        boolean esAutoSalida = currentUid != null && miembro.getUid().equals(currentUid);
 
-        grupoAdminsRef = FirebaseDatabase.getInstance().getReference("grupos")
-                .child(grupo.getUuid())
-                .child("admins");
+        PopupMenu popup = new PopupMenu(this, anchor);
+        popup.getMenuInflater().inflate(R.menu.menu_miembro, popup.getMenu());
 
-        if (grupo.getAdmin_id() != null && currentUser != null && currentUser.getUid().equals(grupo.getAdmin_id())) {
-            grupoAdminsRef.child(grupo.getAdmin_id()).setValue(true);
+        MenuItem itemHacerAdmin = popup.getMenu().findItem(R.id.hacer_admin);
+        MenuItem itemQuitarAdmin = popup.getMenu().findItem(R.id.quitar_admin);
+        MenuItem itemExpulsar = popup.getMenu().findItem(R.id.expulsar_miembro);
+
+        if (esAutoSalida) {
+            if (itemHacerAdmin != null) itemHacerAdmin.setVisible(false);
+            if (itemQuitarAdmin != null) itemQuitarAdmin.setVisible(false);
+            if (itemExpulsar != null) itemExpulsar.setTitle("Salir del grupo");
+        } else {
+            if (itemHacerAdmin != null) itemHacerAdmin.setVisible(!miembroEsAdmin);
+            if (itemQuitarAdmin != null) itemQuitarAdmin.setVisible(miembroEsAdmin);
+            if (itemExpulsar != null) itemExpulsar.setTitle("Expulsar del grupo");
         }
 
-        adminsListener = new ValueEventListener() {
-            @Override
-            public void onDataChange(@NonNull DataSnapshot snapshot) {
-                listaAdmins.clear();
-                if (snapshot.exists()) {
-                    for (DataSnapshot child : snapshot.getChildren()) {
-                        if (child.getKey() != null) {
-                            listaAdmins.add(child.getKey());
-                        }
-                    }
-                }
-                if (grupo.getAdmin_id() != null && !listaAdmins.contains(grupo.getAdmin_id())) {
-                    listaAdmins.add(grupo.getAdmin_id());
-                }
-
-                actualizarVisibilidadNotificarGrupo();
-
-                if (adaptador != null) {
-                    adaptador.notifyDataSetChanged();
-                }
-
-                if (miembrosListener == null) {
-                    cargarMiembrosEnTiempoReal();
-                }
+        popup.setOnMenuItemClickListener(item -> {
+            int id = item.getItemId();
+            if (id == R.id.hacer_admin) {
+                miembrosViewModel.nombrarAdmin(grupo, miembro);
+                return true;
+            } else if (id == R.id.quitar_admin) {
+                miembrosViewModel.quitarAdmin(grupo, miembro);
+                return true;
+            } else if (id == R.id.expulsar_miembro) {
+                confirmarExpulsarOSalir(miembro, esAutoSalida);
+                return true;
             }
-
-            @Override
-            public void onCancelled(@NonNull DatabaseError error) {
-                if (miembrosListener == null) {
-                    cargarMiembrosEnTiempoReal();
-                }
-            }
-        };
-
-        grupoAdminsRef.addValueEventListener(adminsListener);
-    }
-
-    private void cargarMiembrosEnTiempoReal() {
-        if (grupoMiembrosRef != null && miembrosListener != null) {
-            grupoMiembrosRef.removeEventListener(miembrosListener);
-        }
-
-        grupoMiembrosRef = FirebaseDatabase.getInstance().getReference("grupos")
-                .child(grupo.getUuid())
-                .child("miembros");
-
-        if (grupo.getAdmin_id() != null && currentUser != null && currentUser.getUid().equals(grupo.getAdmin_id())) {
-            grupoMiembrosRef.child(grupo.getAdmin_id()).setValue(true);
-        }
-        if (currentUser != null) {
-            grupoMiembrosRef.child(currentUser.getUid()).setValue(true);
-        }
-
-        miembrosListener = new ValueEventListener() {
-            @Override
-            public void onDataChange(@NonNull DataSnapshot snapshot) {
-                List<String> uids = new ArrayList<>();
-                if (snapshot.exists()) {
-                    for (DataSnapshot child : snapshot.getChildren()) {
-                        if (child.getKey() != null) {
-                            uids.add(child.getKey());
-                        }
-                    }
-                }
-
-                if (uids.isEmpty()) {
-                    if (currentUser != null) {
-                        uids.add(currentUser.getUid());
-                    }
-                    if (grupo.getAdmin_id() != null && !uids.contains(grupo.getAdmin_id())) {
-                        uids.add(grupo.getAdmin_id());
-                    }
-                }
-
-                if (uids.isEmpty()) {
-                    listaMiembros.clear();
-                    ordenarYMostrarMiembros();
-                    return;
-                }
-
-                DatabaseReference usuariosRef = FirebaseDatabase.getInstance().getReference("usuarios");
-                AtomicInteger pending = new AtomicInteger(uids.size());
-                listaMiembros.clear();
-
-                for (String uid : uids) {
-                    usuariosRef.child(uid).get().addOnCompleteListener(task -> {
-                        if (task.isSuccessful() && task.getResult().exists()) {
-                            Usuario u = task.getResult().getValue(Usuario.class);
-                            if (u != null) {
-                                synchronized (listaMiembros) {
-                                    boolean yaExiste = false;
-                                    for (Usuario existente : listaMiembros) {
-                                        if (existente != null && Objects.equals(existente.getUid(), u.getUid())) {
-                                            yaExiste = true;
-                                            break;
-                                        }
-                                    }
-                                    if (!yaExiste) {
-                                        listaMiembros.add(u);
-                                    }
-                                }
-                            }
-                        }
-
-                        if (pending.decrementAndGet() == 0) {
-                            ordenarYMostrarMiembros();
-                        }
-                    });
-                }
-            }
-
-            @Override
-            public void onCancelled(@NonNull DatabaseError error) {
-                pbMiembros.setVisibility(View.GONE);
-                Toast.makeText(MiembrosGrupoActivity.this, "Error al cargar miembros: " + error.getMessage(), Toast.LENGTH_SHORT).show();
-            }
-        };
-
-        grupoMiembrosRef.addValueEventListener(miembrosListener);
-    }
-
-    private void ordenarYMostrarMiembros() {
-        if (isFinishing() || isDestroyed()) {
-            return;
-        }
-
-        listaMiembros.sort((u1, u2) -> {
-            String n1 = (u1 != null && u1.getNombre() != null) ? u1.getNombre() : "";
-            String n2 = (u2 != null && u2.getNombre() != null) ? u2.getNombre() : "";
-            return n1.compareToIgnoreCase(n2);
+            return false;
         });
-
-        Usuario adminUser = null;
-        for (int i = 0; i < listaMiembros.size(); i++) {
-            if (listaMiembros.get(i) != null && Objects.equals(listaMiembros.get(i).getUid(), grupo.getAdmin_id())) {
-                adminUser = listaMiembros.remove(i);
-                break;
-            }
-        }
-        if (adminUser != null) {
-            listaMiembros.add(0, adminUser);
-        }
-
-        if (adaptador != null) {
-            adaptador.notifyDataSetChanged();
-        }
-        pbMiembros.setVisibility(View.GONE);
+        popup.show();
     }
 
-    private void nombrarAdmin(Usuario miembro) {
-        FirebaseDatabase.getInstance().getReference("grupos")
-                .child(grupo.getUuid())
-                .child("admins")
-                .child(miembro.getUid())
-                .setValue(true)
-                .addOnSuccessListener(aVoid -> Toast.makeText(this, miembro.getNombre() + " ahora es Administrador", Toast.LENGTH_SHORT).show())
-                .addOnFailureListener(e -> Toast.makeText(this, "Error al nombrar administrador", Toast.LENGTH_SHORT).show());
-    }
+    private void confirmarExpulsarOSalir(@NonNull Usuario miembro, boolean esAutoSalida) {
+        final String currentUid = currentUser != null ? currentUser.getUid() : null;
 
-    private void quitarAdmin(Usuario miembro) {
-        FirebaseDatabase.getInstance().getReference("grupos")
-                .child(grupo.getUuid())
-                .child("admins")
-                .child(miembro.getUid())
-                .removeValue()
-                .addOnSuccessListener(aVoid -> Toast.makeText(this, "Permiso de administrador retirado", Toast.LENGTH_SHORT).show())
-                .addOnFailureListener(e -> Toast.makeText(this, "Error al retirar administrador", Toast.LENGTH_SHORT).show());
-    }
-
-    private void expulsarMiembro(Usuario miembro) {
-        if (miembro == null || miembro.getUid() == null) return;
-        final boolean esAutoSalida = currentUser != null && miembro.getUid().equals(currentUser.getUid());
-
-        MaterialAlertDialogBuilder builder = new MaterialAlertDialogBuilder(this, R.style.CustomMaterialDialog);
-        builder.setTitle(esAutoSalida ? "Salir del grupo" : "Expulsar miembro");
-        builder.setMessage(esAutoSalida
-                ? "¿Estás seguro de que quieres salir de este grupo?"
-                : "¿Estás seguro de que quieres expulsar a " + miembro.getNombre() + " del grupo?");
-        builder.setPositiveButton(esAutoSalida ? "Salir" : "Expulsar", (dialog, which) -> {
-            pbMiembros.setVisibility(View.VISIBLE);
-
-            DatabaseReference grupoRef = FirebaseDatabase.getInstance()
-                    .getReference("grupos")
-                    .child(grupo.getUuid());
-
-            grupoRef.child("admins").child(miembro.getUid()).removeValue();
-
-            if (esAutoSalida) {
-                grupoRef.child("miembros").child(miembro.getUid()).removeValue();
-
-                ArrayList<String> gruposDelUsuario = miembro.getGrupos() != null
-                        ? new ArrayList<>(miembro.getGrupos())
-                        : new ArrayList<>();
-                gruposDelUsuario.remove(grupo.getUuid());
-                miembro.setGrupos(gruposDelUsuario);
-
-                if (grupo.getUuid().equals(miembro.getGrupoActual())) {
-                    miembro.setGrupoActual(gruposDelUsuario.isEmpty() ? "" : gruposDelUsuario.get(0));
-                }
-
-                Map<String, Object> updates = new HashMap<>();
-                updates.put("grupos", gruposDelUsuario);
-                updates.put("grupoActual", miembro.getGrupoActual());
-
-                FirebaseDatabase.getInstance().getReference("usuarios").child(miembro.getUid()).updateChildren(updates)
-                        .addOnSuccessListener(aVoid -> {
-                            FirebaseMessaging.getInstance().unsubscribeFromTopic("grupo_" + grupo.getUuid());
-                            Constantes.usuario = miembro;
-                            Constantes.GRUPO_SELECCIONADO = miembro.getGrupoActual();
-                            Toast.makeText(this, "Saliste del grupo", Toast.LENGTH_SHORT).show();
-                            regresar();
-                        })
-                        .addOnFailureListener(e -> {
-                            pbMiembros.setVisibility(View.GONE);
-                            Toast.makeText(this, "Error al salir del grupo", Toast.LENGTH_SHORT).show();
-                        });
-            } else {
-                grupoRef.child("expulsados").child(miembro.getUid()).setValue(true);
-                grupoRef.child("miembros").child(miembro.getUid()).removeValue()
-                        .addOnSuccessListener(aVoid -> {
-                            pbMiembros.setVisibility(View.GONE);
-                            Toast.makeText(this, miembro.getNombre() + " fue expulsado del grupo", Toast.LENGTH_SHORT).show();
-                        })
-                        .addOnFailureListener(e -> {
-                            pbMiembros.setVisibility(View.GONE);
-                            Toast.makeText(this, "Error al expulsar: " + e.getMessage(), Toast.LENGTH_SHORT).show();
-                        });
-            }
-        });
-        builder.setNegativeButton("Cancelar", null);
-        builder.show();
+        new MaterialAlertDialogBuilder(this, R.style.CustomMaterialDialog)
+                .setTitle(esAutoSalida ? "Salir del grupo" : "Expulsar miembro")
+                .setMessage(esAutoSalida
+                        ? "¿Estás seguro de que quieres salir de este grupo?"
+                        : "¿Estás seguro de que quieres expulsar a " + miembro.getNombre() + " del grupo?")
+                .setPositiveButton(esAutoSalida ? "Salir" : "Expulsar",
+                        (dialog, which) -> miembrosViewModel.expulsarOSalir(grupo, miembro, currentUid))
+                .setNegativeButton("Cancelar", null)
+                .show();
     }
 
     @Override
@@ -391,17 +236,6 @@ public class MiembrosGrupoActivity extends AppCompatActivity {
             return true;
         }
         return super.onOptionsItemSelected(item);
-    }
-
-    @Override
-    protected void onDestroy() {
-        super.onDestroy();
-        if (grupoMiembrosRef != null && miembrosListener != null) {
-            grupoMiembrosRef.removeEventListener(miembrosListener);
-        }
-        if (grupoAdminsRef != null && adminsListener != null) {
-            grupoAdminsRef.removeEventListener(adminsListener);
-        }
     }
 
     private void regresar() {

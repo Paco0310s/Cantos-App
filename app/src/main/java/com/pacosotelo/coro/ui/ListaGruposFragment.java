@@ -26,19 +26,17 @@ import com.google.android.material.textfield.TextInputEditText;
 import com.google.android.material.textfield.TextInputLayout;
 import com.google.firebase.auth.FirebaseAuth;
 import com.google.firebase.auth.FirebaseUser;
-import com.google.firebase.database.FirebaseDatabase;
 import com.pacosotelo.coro.R;
 import com.pacosotelo.coro.modelos.Grupo;
 import com.pacosotelo.coro.tools.AdaptadorGrupos;
-import com.pacosotelo.coro.tools.Constantes;
+import com.pacosotelo.coro.tools.GrupoActivoManager;
 import com.pacosotelo.coro.tools.MenuHelper;
+import com.pacosotelo.coro.tools.TextoHelper;
 import androidx.lifecycle.ViewModelProvider;
 import com.pacosotelo.coro.viewmodel.GruposViewModel;
 
-import java.text.Normalizer;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.stream.Collectors;
 
 public class ListaGruposFragment extends Fragment {
     private final List<Grupo> listaGrupos = new ArrayList<>();
@@ -75,13 +73,16 @@ public class ListaGruposFragment extends Fragment {
             startActivity(intent);
         }, 
         (grupo, isActive) -> {
-            if (Constantes.usuario != null && isActive) {
-                Constantes.GRUPO_SELECCIONADO = grupo.getUuid();
-                gruposViewModel.setGrupoActual(Constantes.usuario, grupo.getUuid());
-                if (adapter != null) {
-                    adapter.notifyDataSetChanged();
-                }
-                Toast.makeText(getActivity(), getString(R.string.msg_grupo_activo, grupo.getNombre()), Toast.LENGTH_SHORT).show();
+            if (isActive && grupo != null && grupo.getUuid() != null && !grupo.getUuid().trim().isEmpty()) {
+                GrupoActivoManager.resolveUsuarioActivo(getContext(), u -> {
+                    if (!isAdded() || u == null) return;
+                    GrupoActivoManager.save(getContext(), u.getUid(), grupo.getUuid());
+                    gruposViewModel.setGrupoActual(u, grupo.getUuid());
+                    if (adapter != null) {
+                        adapter.notifyDataSetChanged();
+                    }
+                    Toast.makeText(getActivity(), getString(R.string.msg_grupo_activo, grupo.getNombre()), Toast.LENGTH_SHORT).show();
+                });
             }
         });
         rvGrupos.setAdapter(adapter);
@@ -109,9 +110,8 @@ public class ListaGruposFragment extends Fragment {
         });
 
         gruposViewModel.getUsuarioLiveData().observe(getViewLifecycleOwner(), u -> {
-            if (u != null) {
-                Constantes.usuario = u;
-                Constantes.GRUPO_SELECCIONADO = u.getGrupoActual();
+            if (u != null && adapter != null) {
+                adapter.notifyDataSetChanged();
             }
         });
 
@@ -155,7 +155,7 @@ public class ListaGruposFragment extends Fragment {
     }
 
     private void nuevoGrupo() {
-        if (Constantes.usuario == null) return;
+        if (FirebaseAuth.getInstance().getCurrentUser() == null) return;
 
         CharSequence[] opciones = {getString(R.string.btn_crear), getString(R.string.btn_unirse)};
         new MaterialAlertDialogBuilder(requireActivity(), R.style.CustomMaterialDialog)
@@ -171,12 +171,6 @@ public class ListaGruposFragment extends Fragment {
                 .show();
     }
 
-    public static String quitaDiacriticos(String s) {
-        s = Normalizer.normalize(s, Normalizer.Form.NFD);
-        s = s.replaceAll("[\\p{InCombiningDiacriticalMarks}]", "");
-        return s;
-    }
-
     private final SearchView.OnQueryTextListener oyente = new SearchView.OnQueryTextListener() {
         @Override
         public boolean onQueryTextSubmit(String query) {
@@ -185,22 +179,17 @@ public class ListaGruposFragment extends Fragment {
 
         @Override
         public boolean onQueryTextChange(String s) {
-            int longitud = s.length();
+            String query = s != null ? s : "";
             List<Grupo> listaFiltrada = new ArrayList<>();
 
-            if (longitud == 0) {
+            if (query.isEmpty()) {
                 listaFiltrada.addAll(listaRespaldo);
             } else {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                    List<Grupo> coleccion = listaRespaldo.stream().filter(
-                            i -> quitaDiacriticos(i.getNombre().toLowerCase()).contains(quitaDiacriticos(s.toLowerCase()))
-                    ).collect(Collectors.toList());
-                    listaFiltrada.addAll(coleccion);
-                } else {
-                    for (Grupo z : listaRespaldo) {
-                        if (quitaDiacriticos(z.getNombre().toLowerCase()).contains(quitaDiacriticos(s.toLowerCase()))) {
-                            listaFiltrada.add(z);
-                        }
+                String q = TextoHelper.quitaDiacriticos(query.toLowerCase());
+                for (Grupo z : listaRespaldo) {
+                    if (z != null && z.getNombre() != null
+                            && TextoHelper.quitaDiacriticos(z.getNombre().toLowerCase()).contains(q)) {
+                        listaFiltrada.add(z);
                     }
                 }
             }

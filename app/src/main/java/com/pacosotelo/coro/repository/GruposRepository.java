@@ -2,8 +2,11 @@ package com.pacosotelo.coro.repository;
 
 // import android.net.Uri;
 
+import androidx.annotation.NonNull;
+
 import com.google.android.gms.tasks.Task;
 import com.google.firebase.database.DataSnapshot;
+import com.google.firebase.database.DatabaseError;
 import com.google.firebase.database.DatabaseReference;
 import com.google.firebase.database.FirebaseDatabase;
 import com.google.firebase.database.Query;
@@ -18,6 +21,12 @@ import java.util.HashMap;
 import java.util.Map;
 
 public class GruposRepository {
+
+    public interface AdminCheckCallback {
+        void onResult(boolean esAdmin);
+        void onError(@NonNull String message);
+    }
+
     private FirebaseDatabase database;
     private DatabaseReference gruposRef;
     private DatabaseReference usuariosRef;
@@ -39,18 +48,12 @@ public class GruposRepository {
         return gruposRef;
     }
 
-    public void removeListener(Query query, ValueEventListener listener) {
-        if (query != null && listener != null) {
-            query.removeEventListener(listener);
-        }
+    public DatabaseReference getAdminsRef(String grupoUuid) {
+        return gruposRef.child(grupoUuid).child("admins");
     }
 
-    public Task<DataSnapshot> getGrupos() {
-        return gruposRef.get();
-    }
-
-    public Task<DataSnapshot> getGrupoByCodigo(String codigo) {
-        return gruposRef.orderByChild("codigo").equalTo(codigo).get();
+    public DatabaseReference getMiembrosRef(String grupoUuid) {
+        return gruposRef.child(grupoUuid).child("miembros");
     }
 
     public Task<Void> createGrupo(Grupo grupo) {
@@ -73,8 +76,37 @@ public class GruposRepository {
         return gruposRef.child(grupoUuid).child("admins").child(userUid).removeValue();
     }
 
+    public Task<Void> addExpulsadoToGrupo(String grupoUuid, String userUid) {
+        return gruposRef.child(grupoUuid).child("expulsados").child(userUid).setValue(true);
+    }
+
     public Task<Void> removeExpulsadoFromGrupo(String grupoUuid, String userUid) {
         return gruposRef.child(grupoUuid).child("expulsados").child(userUid).removeValue();
+    }
+
+    public void verificarEsAdmin(String grupoId, String uid, @NonNull AdminCheckCallback callback) {
+        if (grupoId == null || grupoId.trim().isEmpty() || uid == null || uid.trim().isEmpty()) {
+            callback.onResult(false);
+            return;
+        }
+        final String cleanUid = uid.trim();
+        gruposRef.child(grupoId.trim()).addListenerForSingleValueEvent(new ValueEventListener() {
+            @Override
+            public void onDataChange(@NonNull DataSnapshot snapshot) {
+                if (!snapshot.exists()) {
+                    callback.onResult(false);
+                    return;
+                }
+                String adminId = snapshot.child("admin_id").getValue(String.class);
+                boolean esCoAdmin = snapshot.child("admins").hasChild(cleanUid);
+                callback.onResult(cleanUid.equals(adminId) || esCoAdmin || adminId == null);
+            }
+
+            @Override
+            public void onCancelled(@NonNull DatabaseError error) {
+                callback.onError("Error de permisos al verificar administrador");
+            }
+        });
     }
 
     public Task<DataSnapshot> getUsuario(String uid) {
@@ -83,19 +115,6 @@ public class GruposRepository {
 
     public Task<Void> updateUsuarioCampos(String uid, Map<String, Object> updates) {
         return usuariosRef.child(uid).updateChildren(updates);
-    }
-
-    public Task<Void> updateUsuario(Usuario usuario) {
-        Map<String, Object> updates = new HashMap<>();
-        updates.put("uid", usuario.getUid());
-        updates.put("nombre", usuario.getNombre());
-        updates.put("email", usuario.getEmail());
-        updates.put("foto", usuario.getFoto());
-        updates.put("number_phone", usuario.getNumber_phone());
-        updates.put("fecha_creacion", usuario.getFecha_creacion());
-        updates.put("grupos", usuario.getGrupos());
-        updates.put("grupoActual", usuario.getGrupoActual());
-        return usuariosRef.child(usuario.getUid()).updateChildren(updates);
     }
 
     // Subida de foto de perfil deshabilitada temporalmente

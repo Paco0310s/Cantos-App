@@ -15,23 +15,37 @@ import com.pacosotelo.coro.modelos.Usuario;
 import com.squareup.picasso.Picasso;
 
 import java.util.List;
+import java.util.Objects;
 
 import de.hdodenhof.circleimageview.CircleImageView;
 
 public class AdaptadorMiembros extends RecyclerView.Adapter<AdaptadorMiembros.ViewHolder> {
 
+    public interface OnMiembroOpcionesListener {
+        void onOpcionesClick(@NonNull View anchor, @NonNull Usuario miembro, boolean esAdmin);
+    }
+
     private final LayoutInflater mInflater;
-    private final Context contexto;
     private final List<Usuario> listaMiembros;
     private final List<String> listaAdmins;
     private final String creadorId;
+    private final String currentUid;
+    private final OnMiembroOpcionesListener opcionesListener;
 
-    public AdaptadorMiembros(Context contexto, List<Usuario> listaMiembros, List<String> listaAdmins, String creadorId) {
+    public AdaptadorMiembros(
+            Context contexto,
+            List<Usuario> listaMiembros,
+            List<String> listaAdmins,
+            String creadorId,
+            String currentUid,
+            OnMiembroOpcionesListener opcionesListener
+    ) {
         this.mInflater = LayoutInflater.from(contexto);
-        this.contexto = contexto;
         this.listaMiembros = listaMiembros;
         this.listaAdmins = listaAdmins;
         this.creadorId = creadorId;
+        this.currentUid = currentUid;
+        this.opcionesListener = opcionesListener;
     }
 
     @NonNull
@@ -66,6 +80,7 @@ public class AdaptadorMiembros extends RecyclerView.Adapter<AdaptadorMiembros.Vi
         }
 
         private void bindData(final Usuario usuario) {
+            if (usuario == null) return;
             tvNombre.setText(usuario.getNombre());
             tvEmail.setText(usuario.getEmail() != null ? usuario.getEmail() : "Sin correo");
 
@@ -75,16 +90,21 @@ public class AdaptadorMiembros extends RecyclerView.Adapter<AdaptadorMiembros.Vi
                 civFoto.setImageResource(R.drawable.ic_usuario);
             }
 
-            boolean esAdmin = (listaAdmins != null && listaAdmins.contains(usuario.getUid())) || (creadorId != null && usuario.getUid().equals(creadorId));
+            boolean esCreador = creadorId != null && Objects.equals(creadorId, usuario.getUid());
+            boolean esAdmin = esCreador || (listaAdmins != null && listaAdmins.contains(usuario.getUid()));
 
-            if (esAdmin) {
-                tvBadgeAdmin.setVisibility(View.VISIBLE);
-            } else {
-                tvBadgeAdmin.setVisibility(View.GONE);
-            }
+            tvBadgeAdmin.setVisibility(esAdmin ? View.VISIBLE : View.GONE);
 
             if (ivOpciones != null) {
-                ivOpciones.setVisibility(View.GONE);
+                boolean esYo = currentUid != null && Objects.equals(currentUid, usuario.getUid());
+                boolean yoSoyAdmin = currentUid != null
+                        && (Objects.equals(currentUid, creadorId) || (listaAdmins != null && listaAdmins.contains(currentUid)));
+                boolean mostrarOpciones = opcionesListener != null && !esCreador && (esYo || yoSoyAdmin);
+
+                ivOpciones.setVisibility(mostrarOpciones ? View.VISIBLE : View.GONE);
+                ivOpciones.setOnClickListener(mostrarOpciones
+                        ? v -> opcionesListener.onOpcionesClick(v, usuario, esAdmin)
+                        : null);
             }
         }
     }

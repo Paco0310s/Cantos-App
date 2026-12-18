@@ -1,12 +1,12 @@
 package com.pacosotelo.coro.tools;
 
 import android.app.Activity;
-import android.content.ActivityNotFoundException;
 import android.content.Context;
 import android.content.Intent;
-import android.net.Uri;
 import android.util.Log;
 import android.widget.Toast;
+
+import androidx.annotation.NonNull;
 
 import com.itextpdf.text.BaseColor;
 import com.itextpdf.text.Chunk;
@@ -14,25 +14,23 @@ import com.itextpdf.text.Document;
 import com.itextpdf.text.DocumentException;
 import com.itextpdf.text.Element;
 import com.itextpdf.text.Font;
-import com.itextpdf.text.Image;
 import com.itextpdf.text.PageSize;
 import com.itextpdf.text.Paragraph;
-import com.itextpdf.text.Phrase;
-import com.itextpdf.text.pdf.PdfPCell;
-import com.itextpdf.text.pdf.PdfPTable;
 import com.itextpdf.text.pdf.PdfWriter;
 import com.itextpdf.text.pdf.draw.LineSeparator;
+import com.pacosotelo.coro.R;
 import com.pacosotelo.coro.ui.ViewPDFActivity;
 
 import java.io.File;
 import java.io.FileOutputStream;
-import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.ExecutorService;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 public class TemplatePDF {
-    private static final Pattern PATTERN_CHORD = Pattern.compile("'([^']+)'");
-    private static final Pattern PATTERN_DIRECTIVE = Pattern.compile("\\b(INTRO|CORO|ESTROFA|PUENTE|OUTRO|FINAL|SOLO|INTERLUDIO|VIOLIN|VIOLÍN|GUITARRA|MANDOLINA|FLAUTA|PIANO|TROMPETA|TONO|TONOS|BIS|\\d+\\s*VECES|\\d+X)\\b|[\\[\\(][^\\]\\)]+[\\]\\)]");
+    private static final Pattern PATTERN_CHORD = TransportadorTonos.PATTERN_CHORD;
+    private static final Pattern PATTERN_DIRECTIVE = TransportadorTonos.PATTERN_DIRECTIVE;
 
     private static final BaseColor COLOR_TITLE = new BaseColor(17, 17, 17);
     private static final BaseColor COLOR_TEXT = new BaseColor(28, 28, 36);
@@ -54,6 +52,8 @@ public class TemplatePDF {
     private final Font fToneMeta = new Font(Font.FontFamily.HELVETICA, 11.5f, Font.BOLD, COLOR_CHORD);
     private final Font fText = new Font(Font.FontFamily.HELVETICA, 13f, Font.NORMAL, COLOR_TEXT);
     private final Font fChord = new Font(Font.FontFamily.HELVETICA, 13f, Font.BOLD, COLOR_CHORD);
+    private final Font fTextMono = new Font(Font.FontFamily.COURIER, 10.5f, Font.NORMAL, COLOR_TEXT);
+    private final Font fChordMono = new Font(Font.FontFamily.COURIER, 10.5f, Font.BOLD, COLOR_CHORD);
 
     public TemplatePDF(Context contexto) {
         this.contexto = contexto;
@@ -174,6 +174,10 @@ public class TemplatePDF {
 
     public void addParagraph(String text) {
         if (document == null || !document.isOpen() || text == null) return;
+        if (ChordProHelper.esChordPro(text)) {
+            addChordProParagraph(text);
+            return;
+        }
         try {
             String[] lines = text.split("\\r?\\n", -1);
             for (String line : lines) {
@@ -210,6 +214,66 @@ public class TemplatePDF {
             }
         } catch (DocumentException e) {
             Log.e("addParagraph", e.toString());
+        }
+    }
+
+    private void addChordProParagraph(String text) {
+        try {
+            List<ChordProHelper.Linea> lineas = ChordProHelper.parse(text);
+            for (ChordProHelper.Linea linea : lineas) {
+                float indent = linea.enCoro ? 14f : 0f;
+                if (linea.tipo == ChordProHelper.TipoLinea.VACIA) {
+                    Paragraph spacer = new Paragraph("\u00A0", fText);
+                    spacer.setLeading(11f);
+                    document.add(spacer);
+                    continue;
+                }
+                if (linea.tipo == ChordProHelper.TipoLinea.DIRECTIVA) {
+                    Paragraph pDir = new Paragraph(linea.directiva, fDirective);
+                    pDir.setAlignment(Element.ALIGN_LEFT);
+                    pDir.setLeading(16f);
+                    pDir.setSpacingBefore(4f);
+                    pDir.setSpacingAfter(2f);
+                    pDir.setIndentationLeft(indent);
+                    document.add(pDir);
+                    continue;
+                }
+
+                if (!linea.tieneAcordes()) {
+                    StringBuilder plain = new StringBuilder();
+                    for (ChordProHelper.Segmento s : linea.segmentos) {
+                        plain.append(s.texto);
+                    }
+                    Paragraph pText = new Paragraph(preserveSpacing(plain.toString(), true), fText);
+                    pText.setAlignment(Element.ALIGN_LEFT);
+                    pText.setLeading(18f);
+                    pText.setIndentationLeft(indent);
+                    document.add(pText);
+                    continue;
+                }
+
+                List<ChordProHelper.ParDosLineas> pares = ChordProHelper.renderizarDosLineas(linea, 72);
+                for (ChordProHelper.ParDosLineas par : pares) {
+                    Paragraph pPair = new Paragraph();
+                    pPair.setAlignment(Element.ALIGN_LEFT);
+                    pPair.setLeading(13.5f);
+                    pPair.setSpacingAfter(3f);
+                    pPair.setIndentationLeft(indent);
+                    pPair.setKeepTogether(true);
+                    if (!par.acordes.isEmpty()) {
+                        pPair.add(new Chunk(preserveSpacing(par.acordes, true), fChordMono));
+                        if (!par.letra.isEmpty()) {
+                            pPair.add(Chunk.NEWLINE);
+                        }
+                    }
+                    if (!par.letra.isEmpty()) {
+                        pPair.add(new Chunk(preserveSpacing(par.letra, true), fTextMono));
+                    }
+                    document.add(pPair);
+                }
+            }
+        } catch (DocumentException e) {
+            Log.e("addChordProParagraph", e.toString());
         }
     }
 
@@ -250,53 +314,43 @@ public class TemplatePDF {
         return result;
     }
 
-    public void createTable(String[] header, ArrayList<String[]> clients) {
-        try {
-            paragraph = new Paragraph();
-            paragraph.setFont(fText);
-            PdfPTable pdfPTable = new PdfPTable(header.length);
-            pdfPTable.setWidthPercentage(100);
-            pdfPTable.setSpacingBefore(20);
-            PdfPCell pdfPCell;
-
-            int iColumn = 0;
-
-            while (iColumn < header.length) {
-                pdfPCell = new PdfPCell(new Phrase(header[iColumn++], fSubtitle));
-                pdfPCell.setHorizontalAlignment(Element.ALIGN_CENTER);
-                pdfPCell.setBackgroundColor(BaseColor.GREEN);
-                pdfPTable.addCell(pdfPCell);
-            }
-
-            for (int iRow = 0; iRow < clients.size(); iRow++) {
-                String[] row = clients.get(iRow);
-                for (iColumn = 0; iColumn < header.length; iColumn++) {
-                    pdfPCell = new PdfPCell(new Phrase(row[iColumn]));
-                    pdfPCell.setHorizontalAlignment(Element.ALIGN_CENTER);
-                    pdfPCell.setFixedHeight(40);
-                    pdfPTable.addCell(pdfPCell);
+    public static void exportarCantoAsync(
+            @NonNull Activity activity,
+            @NonNull ExecutorService executor,
+            @NonNull String nombre,
+            @NonNull String autor,
+            @NonNull String tono,
+            @NonNull String texto
+    ) {
+        executor.execute(() -> {
+            try {
+                TemplatePDF templatePDF = new TemplatePDF(activity);
+                if (!templatePDF.openDocument(nombre)) {
+                    activity.runOnUiThread(() -> {
+                        if (!activity.isFinishing() && !activity.isDestroyed()) {
+                            Toast.makeText(activity, activity.getString(R.string.msg_error_crear_pdf, "No se pudo abrir el archivo"), Toast.LENGTH_SHORT).show();
+                        }
+                    });
+                    return;
                 }
+                templatePDF.addMetaData(nombre, "Canto", "Coro");
+                templatePDF.addTitles(nombre, autor, tono);
+                templatePDF.addParagraph(texto);
+                templatePDF.closeDocument();
+                activity.runOnUiThread(() -> {
+                    if (!activity.isFinishing() && !activity.isDestroyed()) {
+                        templatePDF.viewPDF();
+                        Toast.makeText(activity, activity.getString(R.string.msg_pdf_creado), Toast.LENGTH_SHORT).show();
+                    }
+                });
+            } catch (Exception e) {
+                activity.runOnUiThread(() -> {
+                    if (!activity.isFinishing() && !activity.isDestroyed()) {
+                        Toast.makeText(activity, activity.getString(R.string.msg_error_crear_pdf, e.getMessage()), Toast.LENGTH_SHORT).show();
+                    }
+                });
             }
-
-            paragraph.add(pdfPTable);
-            document.add(paragraph);
-
-        } catch (DocumentException e) {
-            Log.e("createTable",e.toString());
-        }
-    }
-
-    public void addImgName (String imageName) {
-        try{
-            Image image = Image.getInstance(folder.getAbsolutePath() + File.separator + imageName + ".jpg");
-            image.setSpacingBefore(5);
-            image.setSpacingAfter(5);
-            image.scaleToFit(400,400);
-            image.setAlignment(Element.ALIGN_CENTER);
-            document.add(image);
-        }catch (Exception e){
-            Log.e("addImgName ", e.toString());
-        }
+        });
     }
 
     public void viewPDF() {
@@ -304,23 +358,5 @@ public class TemplatePDF {
         i.putExtra("path", pdfFile.getAbsolutePath());
         i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         contexto.startActivity(i);
-    }
-
-    public void appViewPDF(Activity activity) {
-        if(pdfFile.exists()) {
-            Uri uri = Uri.fromFile(pdfFile);
-            Intent i = new Intent(Intent.ACTION_VIEW);
-            i.setDataAndType(uri, "application/pdf");
-
-            try {
-                activity.startActivity(i);
-            } catch(ActivityNotFoundException e) {
-                activity.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=com.adobe.reader")));
-                Toast.makeText(activity.getApplicationContext(), "Instala un visualizador de PDF", Toast.LENGTH_SHORT).show();
-            }
-
-        } else {
-            Toast.makeText(activity.getApplicationContext(), "No se encontró el archivo", Toast.LENGTH_SHORT).show();
-        }
     }
 }

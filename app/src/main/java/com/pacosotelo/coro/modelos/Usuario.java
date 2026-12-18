@@ -1,8 +1,11 @@
 package com.pacosotelo.coro.modelos;
 
+import com.google.firebase.database.IgnoreExtraProperties;
+
 import java.io.Serializable;
 import java.util.ArrayList;
 
+@IgnoreExtraProperties
 public class Usuario implements Serializable {
     String nombre;
     String email;

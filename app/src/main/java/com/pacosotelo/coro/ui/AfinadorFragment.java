@@ -2,6 +2,7 @@ package com.pacosotelo.coro.ui;
 
 import android.Manifest;
 import android.annotation.SuppressLint;
+import android.app.Activity;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.media.AudioFormat;
@@ -41,7 +42,8 @@ public class AfinadorFragment extends Fragment {
     private View viewTrackBackground, viewNeedlePointer;
     private MaterialButton bStartStopTuner;
 
-    private AudioRecord audioRecord;
+    private final Object audioLock = new Object();
+    private volatile AudioRecord audioRecord;
     private volatile boolean isRecording = false;
     private Thread recordingThread;
 
@@ -133,56 +135,93 @@ public class AfinadorFragment extends Fragment {
     @SuppressLint("MissingPermission")
     private void startTuner() {
         int minBufferSize = AudioRecord.getMinBufferSize(SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT);
-        int bufferSize = Math.max(BUFFER_SIZE, minBufferSize);
+        if (minBufferSize <= 0) {
+            minBufferSize = BUFFER_SIZE * 2;
+        }
+        int bufferSizeBytes = Math.max(BUFFER_SIZE * 2, minBufferSize);
 
+        AudioRecord rec = null;
         try {
-            audioRecord = new AudioRecord(
+            rec = new AudioRecord(
                     MediaRecorder.AudioSource.MIC,
                     SAMPLE_RATE,
                     AudioFormat.CHANNEL_IN_MONO,
                     AudioFormat.ENCODING_PCM_16BIT,
-                    bufferSize
+                    bufferSizeBytes
             );
 
-            if (audioRecord.getState() != AudioRecord.STATE_INITIALIZED) {
+            if (rec.getState() != AudioRecord.STATE_INITIALIZED) {
+                rec.release();
                 Toast.makeText(getActivity(), "No se pudo inicializar el micrófono", Toast.LENGTH_SHORT).show();
                 return;
             }
 
-            audioRecord.startRecording();
+            final AudioRecord activeRecord = rec;
+            synchronized (audioLock) {
+                audioRecord = activeRecord;
+            }
+            rec = null;
+            activeRecord.startRecording();
             isRecording = true;
-            bStartStopTuner.setText("Detener Afinador");
+            if (bStartStopTuner != null) {
+                bStartStopTuner.setText("Detener Afinador");
+            }
 
-            recordingThread = new Thread(this::processAudioData);
+            recordingThread = new Thread(() -> processAudioData(activeRecord), "AfinadorAudio");
             recordingThread.start();
         } catch (Exception e) {
             Log.e("AfinadorFragment", "Error al iniciar AudioRecord", e);
+            if (rec != null) {
+                try {
+                    rec.release();
+                } catch (Exception ignored) {
+                }
+            }
+            stopTuner();
             Toast.makeText(getActivity(), "Error al acceder al micrófono", Toast.LENGTH_SHORT).show();
         }
     }
 
     private void stopTuner() {
         isRecording = false;
-        if (recordingThread != null) {
-            recordingThread.interrupt();
-            recordingThread = null;
+        Thread worker = recordingThread;
+        recordingThread = null;
+        if (worker != null) {
+            worker.interrupt();
         }
 
-        if (audioRecord != null) {
-            try {
-                if (audioRecord.getRecordingState() == AudioRecord.RECORDSTATE_RECORDING) {
-                    audioRecord.stop();
-                }
-                audioRecord.release();
-            } catch (Exception e) {
-                Log.e("AfinadorFragment", "Error al detener AudioRecord", e);
-            }
+        AudioRecord rec;
+        synchronized (audioLock) {
+            rec = audioRecord;
             audioRecord = null;
         }
 
-        if (getActivity() != null) {
-            getActivity().runOnUiThread(() -> {
-                if (!isAdded() || getContext() == null) return;
+        if (rec != null) {
+            try {
+                if (rec.getRecordingState() == AudioRecord.RECORDSTATE_RECORDING) {
+                    rec.stop();
+                }
+            } catch (Exception e) {
+                Log.e("AfinadorFragment", "Error al detener AudioRecord", e);
+            }
+            if (worker != null && worker != Thread.currentThread()) {
+                try {
+                    worker.join(150);
+                } catch (InterruptedException ignored) {
+                    Thread.currentThread().interrupt();
+                }
+            }
+            try {
+                rec.release();
+            } catch (Exception e) {
+                Log.e("AfinadorFragment", "Error al liberar AudioRecord", e);
+            }
+        }
+
+        Activity activity = getActivity();
+        if (activity != null && !activity.isFinishing()) {
+            activity.runOnUiThread(() -> {
+                if (!isAdded() || getContext() == null || getView() == null) return;
                 bStartStopTuner.setText("Iniciar Afinador");
                 tvNoteName.setText("--");
                 tvNoteName.setTextColor(ContextCompat.getColor(requireContext(), R.color.card_title_color));
@@ -197,17 +236,26 @@ public class AfinadorFragment extends Fragment {
         }
     }
 
-    private void processAudioData() {
+    private void processAudioData(AudioRecord rec) {
         short[] audioBuffer = new short[BUFFER_SIZE];
 
-        while (isRecording && audioRecord != null) {
-            int readSize = audioRecord.read(audioBuffer, 0, BUFFER_SIZE);
-            if (readSize > 0) {
+        while (isRecording && !Thread.currentThread().isInterrupted()) {
+            int readSize;
+            try {
+                readSize = rec.read(audioBuffer, 0, BUFFER_SIZE);
+            } catch (Exception e) {
+                break;
+            }
+            if (readSize < 0) {
+                break;
+            }
+            if (readSize > 0 && isRecording) {
                 float pitch = detectPitch(audioBuffer, readSize, SAMPLE_RATE);
-                if (pitch > 50 && pitch < 1200) {
+                if (pitch > 50 && pitch < 1200 && isRecording) {
                     PitchResult result = calculateNote(pitch);
-                    if (getActivity() != null) {
-                        getActivity().runOnUiThread(() -> updateUI(result));
+                    Activity activity = getActivity();
+                    if (activity != null && !activity.isFinishing()) {
+                        activity.runOnUiThread(() -> updateUI(result));
                     }
                 }
             }
@@ -286,7 +334,7 @@ public class AfinadorFragment extends Fragment {
     }
 
     private void updateUI(PitchResult result) {
-        if (!isAdded()) return;
+        if (!isAdded() || getView() == null || !isRecording) return;
 
         tvNoteName.setText(result.noteName);
         tvFrequency.setText(String.format(Locale.US, "%.1f Hz", result.frequency));

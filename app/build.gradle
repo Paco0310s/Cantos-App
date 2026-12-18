@@ -7,14 +7,13 @@ plugins {
 android {
     namespace 'com.pacosotelo.coro'
     compileSdk 37
-    buildToolsVersion '36.1.0'
 
     defaultConfig {
         applicationId "com.pacosotelo.coro"
         minSdk 24
         targetSdk 36
-        versionCode 25
-        versionName "6.6.1 Armonía"
+        versionCode 26
+        versionName "7.0.0 Resonancia"
 
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -33,9 +32,7 @@ android {
     }
     buildFeatures {
         viewBinding true
-    }
-    lint {
-        abortOnError false
+        buildConfig true
     }
     ndkVersion '28.2.13676358'
 }

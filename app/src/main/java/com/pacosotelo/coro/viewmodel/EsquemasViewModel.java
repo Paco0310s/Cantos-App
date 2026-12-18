@@ -1,27 +1,31 @@
 package com.pacosotelo.coro.viewmodel;
 
-import android.os.Build;
+import android.app.Application;
 import android.util.Log;
+import android.widget.Toast;
 
 import androidx.annotation.NonNull;
+import androidx.lifecycle.AndroidViewModel;
 import androidx.lifecycle.LiveData;
 import androidx.lifecycle.MutableLiveData;
-import androidx.lifecycle.ViewModel;
 
+import com.google.android.gms.tasks.Task;
 import com.google.firebase.database.DataSnapshot;
 import com.google.firebase.database.DatabaseError;
 import com.google.firebase.database.Query;
 import com.google.firebase.database.ValueEventListener;
 import com.pacosotelo.coro.modelos.Esquema;
+import com.pacosotelo.coro.repository.CantosRepository;
 import com.pacosotelo.coro.repository.EsquemasRepository;
+import com.pacosotelo.coro.tools.NetworkHelper;
+import com.pacosotelo.coro.tools.TextoHelper;
 
 import java.util.ArrayList;
-import java.util.Collections;
-import java.util.Comparator;
 import java.util.List;
 
-public class EsquemasViewModel extends ViewModel {
+public class EsquemasViewModel extends AndroidViewModel {
     private EsquemasRepository esquemasRepository;
+    private CantosRepository cantosRepository;
 
     private MutableLiveData<Boolean> isLoading = new MutableLiveData<>(false);
     private MutableLiveData<String> errorMessage = new MutableLiveData<>();
@@ -32,9 +36,16 @@ public class EsquemasViewModel extends ViewModel {
     private String lastGrupoId = "";
     private Query activeEsquemasQuery;
     private ValueEventListener activeEsquemasListener;
+    private boolean deleting = false;
 
-    public EsquemasViewModel() {
+    public EsquemasViewModel(@NonNull Application application) {
+        super(application);
         esquemasRepository = new EsquemasRepository();
+        cantosRepository = new CantosRepository();
+    }
+
+    public void loadCantosParaSelector(String grupoId, @NonNull CantosRepository.CantosCallback callback) {
+        cantosRepository.loadCantosByGrupoOnce(grupoId, callback);
     }
 
     public LiveData<Boolean> getIsLoading() {
@@ -57,16 +68,11 @@ public class EsquemasViewModel extends ViewModel {
         return deleteSuccess;
     }
 
+    public void clearErrorMessage() {
+        errorMessage.setValue(null);
+    }
+
     public void loadEsquemasByGrupo(String grupoId) {
-        startListeningEsquemasByGrupo(grupoId);
-    }
-
-    public void refreshEsquemasByGrupo(String grupoId) {
-        stopListeningEsquemas();
-        startListeningEsquemasByGrupo(grupoId);
-    }
-
-    public void startListeningEsquemasByGrupo(String grupoId) {
         if (grupoId == null || grupoId.trim().isEmpty()) {
             isLoading.setValue(false);
             return;
@@ -106,7 +112,7 @@ public class EsquemasViewModel extends ViewModel {
                         }
                     }
                 }
-                sortEsquemas(lista);
+                TextoHelper.ordenarPorNombre(lista, Esquema::getNombre);
                 esquemasLiveData.setValue(lista);
             }
 
@@ -128,59 +134,48 @@ public class EsquemasViewModel extends ViewModel {
         }
     }
 
-    public void saveEsquemaSilencioso(Esquema esquema) {
-        try {
-            if (esquema != null) {
-                esquemasRepository.saveEsquema(esquema);
-            }
-        } catch (Exception e) {
-            Log.e("EsquemasViewModel", "Error en guardado silencioso: " + e.getMessage());
-        }
-    }
-
     public void saveEsquema(Esquema esquema) {
         isLoading.setValue(true);
         esquemasRepository.saveEsquema(esquema)
-                .addOnFailureListener(e -> errorMessage.setValue(
-                        "No se pudo guardar el esquema en el servidor: " + e.getMessage()));
+                .addOnFailureListener(e -> {
+                    String msg = "No se pudo guardar el esquema en el servidor: " + e.getMessage();
+                    Toast.makeText(getApplication(), msg, Toast.LENGTH_LONG).show();
+                });
         // Operación optimista (offline-first) para que la UI no se quede bloqueada sin internet
         isLoading.setValue(false);
         saveSuccess.setValue(true);
     }
 
-    public void deleteEsquema(String esquemaId) {
-        isLoading.setValue(true);
-        esquemasRepository.deleteEsquema(esquemaId)
-                .addOnFailureListener(e -> errorMessage.setValue(
-                        "No se pudo eliminar el esquema en el servidor: " + e.getMessage()));
-        isLoading.setValue(false);
-        deleteSuccess.setValue(true);
-    }
-
     public void deleteEsquema(Esquema esquema, String eliminadoPorUid) {
+        if (deleting) {
+            return;
+        }
         if (esquema == null || esquema.getId() == null || esquema.getId().trim().isEmpty()) {
             errorMessage.setValue("Esquema inválido para eliminar");
             return;
         }
+        deleting = true;
         isLoading.setValue(true);
-        esquemasRepository.deleteEsquemaConRespaldo(esquema, eliminadoPorUid)
-                .addOnFailureListener(e -> errorMessage.setValue(
-                        "No se pudo eliminar el esquema en el servidor: " + e.getMessage()));
-        // Operación optimista (offline-first)
-        isLoading.setValue(false);
-        deleteSuccess.setValue(true);
-    }
-
-    private void sortEsquemas(List<Esquema> lista) {
-        Comparator<Esquema> cmp = (o1, o2) -> {
-            String n1 = (o1 != null && o1.getNombre() != null) ? o1.getNombre() : "";
-            String n2 = (o2 != null && o2.getNombre() != null) ? o2.getNombre() : "";
-            return n1.compareToIgnoreCase(n2);
-        };
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-            lista.sort(cmp);
+        Task<Void> task = esquemasRepository.deleteEsquemaConRespaldo(esquema, eliminadoPorUid);
+        if (NetworkHelper.isNetworkAvailable(getApplication())) {
+            task.addOnSuccessListener(unused -> {
+                deleting = false;
+                isLoading.setValue(false);
+                deleteSuccess.setValue(true);
+            }).addOnFailureListener(e -> {
+                deleting = false;
+                isLoading.setValue(false);
+                errorMessage.setValue("No se pudo eliminar el esquema en el servidor: " + e.getMessage());
+            });
         } else {
-            Collections.sort(lista, cmp);
+            task.addOnFailureListener(e -> Toast.makeText(
+                    getApplication(),
+                    "No se pudo eliminar el esquema en el servidor: " + e.getMessage(),
+                    Toast.LENGTH_LONG
+            ).show());
+            deleting = false;
+            isLoading.setValue(false);
+            deleteSuccess.setValue(true);
         }
     }
 

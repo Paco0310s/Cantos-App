@@ -21,9 +21,7 @@ import com.pacosotelo.coro.R;
 import com.pacosotelo.coro.modelos.Canto;
 import com.pacosotelo.coro.modelos.Esquema;
 import com.pacosotelo.coro.ui.CantoActivity;
-import com.pacosotelo.coro.ui.ModificarEsquemaActivity;
 import com.pacosotelo.coro.ui.NuevoEsquemaActivity;
-import com.pacosotelo.coro.viewmodel.CantosViewModel;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -36,8 +34,9 @@ public class AdaptadorEsquemas extends RecyclerView.Adapter<AdaptadorEsquemas.Vi
     private final Context contexto;
     private List<Esquema> listaEsquemas;
     private Map<String, Canto> mapaCantosGlobales; // Búsqueda O(1)
+    private final RecyclerView.RecycledViewPool sharedViewPool = new RecyclerView.RecycledViewPool();
 
-    public AdaptadorEsquemas(List<Esquema> listaEsquemas, Context contexto, CantosViewModel cantosViewModel) {
+    public AdaptadorEsquemas(List<Esquema> listaEsquemas, Context contexto) {
         this.mInflater = LayoutInflater.from(contexto);
         this.contexto = contexto;
         this.listaEsquemas = new ArrayList<>(listaEsquemas);
@@ -71,10 +70,6 @@ public class AdaptadorEsquemas extends RecyclerView.Adapter<AdaptadorEsquemas.Vi
     @Override
     public int getItemCount() {
         return listaEsquemas.size();
-    }
-
-    public void setLista(List<Esquema> listaEsquemas) {
-        actualizarLista(listaEsquemas);
     }
 
     public void actualizarLista(List<Esquema> nuevaLista) {
@@ -141,6 +136,7 @@ public class AdaptadorEsquemas extends RecyclerView.Adapter<AdaptadorEsquemas.Vi
             btnDuplicarEsquema = itemView.findViewById(R.id.btnDuplicarEsquema);
             listaCantosEsquema = itemView.findViewById(R.id.lvCantosEsquema);
             listaCantosEsquema.setLayoutManager(new LinearLayoutManager(contexto));
+            listaCantosEsquema.setRecycledViewPool(sharedViewPool);
             cvEsquema = itemView.findViewById(R.id.cvEsquema);
             rlEsquema = itemView.findViewById(R.id.itemEsquema);
 
@@ -158,7 +154,7 @@ public class AdaptadorEsquemas extends RecyclerView.Adapter<AdaptadorEsquemas.Vi
                 // resolviéndolos primero si es que Firebase solo mandó los cantosIds
                 esquema.setCantos(resolverCantos(esquema));
 
-                Intent i = new Intent(contexto, ModificarEsquemaActivity.class);
+                Intent i = new Intent(contexto, NuevoEsquemaActivity.class);
                 i.putExtra("esquema", esquema);
                 contexto.startActivity(i);
                 if (contexto instanceof Activity) {

@@ -1,44 +1,45 @@
 package com.pacosotelo.coro.viewmodel;
 
-import android.os.Build;
+import android.app.Application;
 import android.util.Log;
+import android.widget.Toast;
 
 import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
+import androidx.lifecycle.AndroidViewModel;
 import androidx.lifecycle.LiveData;
 import androidx.lifecycle.MutableLiveData;
-import androidx.lifecycle.ViewModel;
 
+import com.google.android.gms.tasks.Task;
 import com.google.firebase.database.DataSnapshot;
 import com.google.firebase.database.DatabaseError;
 import com.google.firebase.database.Query;
 import com.google.firebase.database.ValueEventListener;
 import com.pacosotelo.coro.modelos.Canto;
 import com.pacosotelo.coro.repository.CantosRepository;
+import com.pacosotelo.coro.tools.NetworkHelper;
+import com.pacosotelo.coro.tools.TextoHelper;
 
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.List;
 
-public class CantosViewModel extends ViewModel {
+public class CantosViewModel extends AndroidViewModel {
     private CantosRepository cantosRepository;
 
     private MutableLiveData<Boolean> isLoading = new MutableLiveData<>(false);
     private MutableLiveData<String> errorMessage = new MutableLiveData<>();
     private MutableLiveData<List<Canto>> cantosLiveData = new MutableLiveData<>();
-    private MutableLiveData<List<Canto>> todosCantosLiveData = new MutableLiveData<>();
-    
     private MutableLiveData<List<String>> momentosLiveData = new MutableLiveData<>();
     private MutableLiveData<List<String>> tiemposLiveData = new MutableLiveData<>();
-    private MutableLiveData<Boolean> saveSuccess = new MutableLiveData<>();
     private MutableLiveData<Boolean> deleteSuccess = new MutableLiveData<>();
 
     private String lastGrupoId = "";
     private Query activeCantosQuery;
     private ValueEventListener activeCantosListener;
-    private Query activeTodosQuery;
-    private ValueEventListener activeTodosListener;
+    private boolean deleting = false;
 
-    public CantosViewModel() {
+    public CantosViewModel(@NonNull Application application) {
+        super(application);
         cantosRepository = new CantosRepository();
     }
 
@@ -54,10 +55,6 @@ public class CantosViewModel extends ViewModel {
         return cantosLiveData;
     }
 
-    public LiveData<List<Canto>> getTodosCantos() {
-        return todosCantosLiveData;
-    }
-
     public LiveData<List<String>> getMomentos() {
         return momentosLiveData;
     }
@@ -66,24 +63,15 @@ public class CantosViewModel extends ViewModel {
         return tiemposLiveData;
     }
 
-    public LiveData<Boolean> getSaveSuccess() {
-        return saveSuccess;
-    }
-
     public LiveData<Boolean> getDeleteSuccess() {
         return deleteSuccess;
     }
 
+    public void clearErrorMessage() {
+        errorMessage.setValue(null);
+    }
+
     public void loadCantosByGrupo(String grupoId) {
-        startListeningCantosByGrupo(grupoId);
-    }
-
-    public void refreshCantosByGrupo(String grupoId) {
-        stopListeningCantos();
-        startListeningCantosByGrupo(grupoId);
-    }
-
-    public void startListeningCantosByGrupo(String grupoId) {
         if (grupoId == null || grupoId.trim().isEmpty()) {
             isLoading.setValue(false);
             return;
@@ -123,7 +111,7 @@ public class CantosViewModel extends ViewModel {
                         }
                     }
                 }
-                sortCantos(lista);
+                TextoHelper.ordenarPorNombre(lista, Canto::getNombre);
                 cantosLiveData.setValue(lista);
             }
 
@@ -145,144 +133,91 @@ public class CantosViewModel extends ViewModel {
         }
     }
 
-    public void loadAllCantos() {
-        startListeningAllCantos();
+    public interface ErrorCallback {
+        void onError(@NonNull String message);
     }
 
-    public void startListeningAllCantos() {
-        if (activeTodosListener != null) {
-            return;
-        }
-
-        errorMessage.setValue(null);
-        if (todosCantosLiveData.getValue() == null || todosCantosLiveData.getValue().isEmpty()) {
-            isLoading.setValue(true);
-        }
-
-        activeTodosQuery = cantosRepository.getAllCantosQuery();
-        activeTodosListener = new ValueEventListener() {
+    public void loadMomentosYTiempos() {
+        cantosRepository.getMomentosRef().addListenerForSingleValueEvent(new ValueEventListener() {
             @Override
             public void onDataChange(@NonNull DataSnapshot snapshot) {
-                isLoading.setValue(false);
-                errorMessage.setValue(null);
-                List<Canto> lista = new ArrayList<>();
+                List<String> lista = new ArrayList<>();
                 for (DataSnapshot objSnap : snapshot.getChildren()) {
-                    if (objSnap != null) {
-                        try {
-                            Canto c = objSnap.getValue(Canto.class);
-                            if (c != null) {
-                                if (c.getId() == null || c.getId().trim().isEmpty()) {
-                                    c.setId(objSnap.getKey());
-                                }
-                                lista.add(c);
-                            }
-                        } catch (Exception e) {
-                            Log.e("CantosViewModel", "Error al parsear el canto", e);
-                        }
+                    Object val = objSnap.child("momento").getValue();
+                    if (val != null) {
+                        lista.add(val.toString());
                     }
                 }
-                sortCantos(lista);
-                todosCantosLiveData.setValue(lista);
+                momentosLiveData.setValue(lista);
             }
 
             @Override
             public void onCancelled(@NonNull DatabaseError error) {
-                isLoading.setValue(false);
-                stopListeningAllCantos();
-                Log.e("CantosViewModel", "Error al cargar todos los cantos: " + error.getMessage());
-                errorMessage.setValue("Error al cargar todos los cantos");
-            }
-        };
-
-        activeTodosQuery.addValueEventListener(activeTodosListener);
-    }
-
-    public void stopListeningAllCantos() {
-        if (activeTodosQuery != null && activeTodosListener != null) {
-            cantosRepository.removeListener(activeTodosQuery, activeTodosListener);
-            activeTodosQuery = null;
-            activeTodosListener = null;
-        }
-    }
-
-    public void loadMomentosYTiempos() {
-        cantosRepository.getMomentos().addOnCompleteListener(task -> {
-            if (task.isSuccessful()) {
-                List<String> lista = new ArrayList<>();
-                for (DataSnapshot objSnap : task.getResult().getChildren()) {
-                    Object val = objSnap.child("momento").getValue();
-                    if(val != null) lista.add(val.toString());
-                }
-                momentosLiveData.setValue(lista);
-            } else {
-                Log.e("CantosViewModel", "Error cargando momentos");
+                Log.e("CantosViewModel", "Error cargando momentos: " + error.getMessage());
             }
         });
 
-        cantosRepository.getTiempos().addOnCompleteListener(task -> {
-            if (task.isSuccessful()) {
+        cantosRepository.getTiemposRef().addListenerForSingleValueEvent(new ValueEventListener() {
+            @Override
+            public void onDataChange(@NonNull DataSnapshot snapshot) {
                 List<String> lista = new ArrayList<>();
-                for (DataSnapshot objSnap : task.getResult().getChildren()) {
+                for (DataSnapshot objSnap : snapshot.getChildren()) {
                     Object val = objSnap.child("tiempo").getValue();
-                    if(val != null) lista.add(val.toString());
+                    if (val != null) {
+                        lista.add(val.toString());
+                    }
                 }
                 tiemposLiveData.setValue(lista);
-            } else {
-                Log.e("CantosViewModel", "Error cargando tiempos");
+            }
+
+            @Override
+            public void onCancelled(@NonNull DatabaseError error) {
+                Log.e("CantosViewModel", "Error cargando tiempos: " + error.getMessage());
             }
         });
     }
 
-    public void saveCanto(Canto canto) {
-        isLoading.setValue(true);
-        cantosRepository.saveCanto(canto).addOnCompleteListener(task -> {
-            isLoading.setValue(false);
-            if (task.isSuccessful()) {
-                saveSuccess.setValue(true);
+    public void saveCanto(@NonNull Canto canto, @Nullable ErrorCallback onFailure) {
+        cantosRepository.saveCanto(canto).addOnFailureListener(e -> {
+            String msg = e.getMessage() != null ? e.getMessage() : "Error desconocido";
+            if (onFailure != null) {
+                onFailure.onError(msg);
             } else {
-                saveSuccess.setValue(false);
-                errorMessage.setValue("Error al guardar: " + (task.getException() != null ? task.getException().getMessage() : "Desconocido"));
+                errorMessage.setValue("Error al guardar: " + msg);
             }
         });
-    }
-
-    public void deleteCanto(String cantoId) {
-        isLoading.setValue(true);
-        cantosRepository.deleteCanto(cantoId)
-                .addOnFailureListener(e -> errorMessage.setValue(
-                        "No se pudo eliminar el canto en el servidor: " + e.getMessage()));
-        // Operación optimista (offline-first)
-        isLoading.setValue(false);
-        deleteSuccess.setValue(true);
     }
 
     public void deleteCanto(Canto canto, String eliminadoPorUid) {
+        if (deleting) {
+            return;
+        }
         if (canto == null || canto.getId() == null || canto.getId().trim().isEmpty()) {
             errorMessage.setValue("Canto inválido para eliminar");
             return;
         }
+        deleting = true;
         isLoading.setValue(true);
-        cantosRepository.deleteCantoConRespaldo(canto, eliminadoPorUid)
-                .addOnFailureListener(e -> errorMessage.setValue(
-                        "No se pudo eliminar el canto en el servidor: " + e.getMessage()));
-        // Operación optimista (offline-first)
-        isLoading.setValue(false);
-        deleteSuccess.setValue(true);
-    }
-
-    private void sortCantos(List<Canto> lista) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-            lista.sort((c1, c2) -> {
-                String n1 = (c1 != null && c1.getNombre() != null) ? c1.getNombre() : "";
-                String n2 = (c2 != null && c2.getNombre() != null) ? c2.getNombre() : "";
-                return n1.compareToIgnoreCase(n2);
+        Task<Void> task = cantosRepository.deleteCantoConRespaldo(canto, eliminadoPorUid);
+        if (NetworkHelper.isNetworkAvailable(getApplication())) {
+            task.addOnSuccessListener(unused -> {
+                deleting = false;
+                isLoading.setValue(false);
+                deleteSuccess.setValue(true);
+            }).addOnFailureListener(e -> {
+                deleting = false;
+                isLoading.setValue(false);
+                errorMessage.setValue("No se pudo eliminar el canto en el servidor: " + e.getMessage());
             });
         } else {
-            Collections.sort(lista, (c1, c2) -> {
-                String n1 = (c1 != null && c1.getNombre() != null) ? c1.getNombre() : "";
-                String n2 = (c2 != null && c2.getNombre() != null) ? c2.getNombre() : "";
-                return n1.compareToIgnoreCase(n2);
-            });
+            task.addOnFailureListener(e -> Toast.makeText(
+                    getApplication(),
+                    "No se pudo eliminar el canto en el servidor: " + e.getMessage(),
+                    Toast.LENGTH_LONG
+            ).show());
+            deleting = false;
+            isLoading.setValue(false);
+            deleteSuccess.setValue(true);
         }
     }
 
@@ -290,6 +225,5 @@ public class CantosViewModel extends ViewModel {
     protected void onCleared() {
         super.onCleared();
         stopListeningCantos();
-        stopListeningAllCantos();
     }
 }

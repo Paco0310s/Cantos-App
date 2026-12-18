@@ -50,10 +50,6 @@ public class AuthRepository {
         return auth.signInWithCredential(credential);
     }
 
-    public void signOut() {
-        auth.signOut();
-    }
-
     public Task<Void> saveUserInDatabase(Usuario usuario) {
         Map<String, Object> updates = new HashMap<>();
         updates.put("uid", usuario.getUid());
@@ -69,5 +65,9 @@ public class AuthRepository {
 
     public Task<DataSnapshot> getUserFromDatabase(String uid) {
         return usersRef.child(uid).get();
+    }
+
+    public DatabaseReference getUserRef(String uid) {
+        return usersRef.child(uid);
     }
 }

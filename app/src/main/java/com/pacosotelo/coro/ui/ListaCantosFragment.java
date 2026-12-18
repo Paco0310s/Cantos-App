@@ -37,38 +37,25 @@ import com.google.android.material.textfield.TextInputEditText;
 import com.google.android.material.textfield.TextInputLayout;
 import com.google.firebase.auth.FirebaseAuth;
 import com.google.firebase.auth.FirebaseUser;
-import com.google.firebase.database.DataSnapshot;
-import com.google.firebase.database.DatabaseError;
-import com.google.firebase.database.DatabaseReference;
-import com.google.firebase.database.FirebaseDatabase;
-import com.google.firebase.database.Query;
-import com.google.firebase.database.ValueEventListener;
 import com.pacosotelo.coro.R;
 import com.pacosotelo.coro.modelos.Canto;
-import com.pacosotelo.coro.modelos.Grupo;
-import com.pacosotelo.coro.modelos.Usuario;
 import com.pacosotelo.coro.tools.AdaptadorCantos;
-import com.pacosotelo.coro.tools.Constantes;
+import com.pacosotelo.coro.tools.GrupoActivoManager;
 import com.pacosotelo.coro.tools.MenuHelper;
+import com.pacosotelo.coro.tools.TextoHelper;
 import com.pacosotelo.coro.tools.Transiciones;
 import com.pacosotelo.coro.viewmodel.CantosViewModel;
 import com.pacosotelo.coro.viewmodel.GruposViewModel;
 
-import java.text.Normalizer;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
-import java.util.Random;
 import java.util.TreeMap;
-import java.util.regex.Pattern;
 
 public class ListaCantosFragment extends Fragment {
     private static final int FILTER_MOMENTO = 1;
     private static final int FILTER_TIEMPO = 2;
-    private static final Pattern DIACRITICS_PATTERN = Pattern.compile("[\\p{InCombiningDiacriticalMarks}]");
 
     private List<Canto> listaCantos;
     private List<Canto> listaRespaldo;
@@ -104,7 +91,8 @@ public class ListaCantosFragment extends Fragment {
     @Override
     public void onResume() {
         super.onResume();
-        if (Constantes.GRUPO_SELECCIONADO == null || Constantes.GRUPO_SELECCIONADO.trim().isEmpty()) {
+        String grupoActivo = GrupoActivoManager.getCached(getContext());
+        if (grupoActivo.isEmpty()) {
             inicializarFirebase();
         } else {
             cargarCantos();
@@ -136,8 +124,7 @@ public class ListaCantosFragment extends Fragment {
         gruposViewModel.getGroupOperationSuccess().observe(getViewLifecycleOwner(), success -> {
             if (Boolean.TRUE.equals(success)
                     && accionPendienteNuevoCanto
-                    && Constantes.GRUPO_SELECCIONADO != null
-                    && !Constantes.GRUPO_SELECCIONADO.trim().isEmpty()) {
+                    && !GrupoActivoManager.getCached(getContext()).isEmpty()) {
                 accionPendienteNuevoCanto = false;
                 gruposViewModel.clearGroupOperationSuccess();
                 nuevoCanto();
@@ -159,14 +146,15 @@ public class ListaCantosFragment extends Fragment {
         actualizarBotonesFiltro();
 
         this.fabNuevo = root.findViewById(R.id.fabNuevoCanto);
-        this.fabNuevo.setOnClickListener(v -> {
-            if (Constantes.GRUPO_SELECCIONADO == null || Constantes.GRUPO_SELECCIONADO.trim().isEmpty()) {
+        this.fabNuevo.setOnClickListener(v -> GrupoActivoManager.resolveGrupoActivo(getContext(), resolved -> {
+            if (!isAdded()) return;
+            if (resolved.isEmpty()) {
                 accionPendienteNuevoCanto = true;
                 MenuHelper.mostrarDialogoRequiereGrupo(requireActivity(), gruposViewModel, () -> accionPendienteNuevoCanto = false);
-                return;
+            } else {
+                nuevoCanto();
             }
-            nuevoCanto();
-        });
+        }));
 
         noGroupContainer = root.findViewById(R.id.no_group_container);
         tvNoGroup = root.findViewById(R.id.tvNoGroup);
@@ -183,7 +171,8 @@ public class ListaCantosFragment extends Fragment {
 
         // Observar estado de carga
         cantosViewModel.getIsLoading().observe(getViewLifecycleOwner(), isLoading -> {
-            if (isLoading) {
+            boolean sinGrupoVisible = noGroupContainer != null && noGroupContainer.getVisibility() == View.VISIBLE;
+            if (Boolean.TRUE.equals(isLoading) && !sinGrupoVisible) {
                 shimmerCantos.setVisibility(View.VISIBLE);
                 shimmerCantos.startShimmer();
             } else {
@@ -195,17 +184,9 @@ public class ListaCantosFragment extends Fragment {
         // Observar errores
         cantosViewModel.getErrorMessage().observe(getViewLifecycleOwner(), error -> {
             if (error != null && !error.isEmpty()) {
+                cantosViewModel.clearErrorMessage();
                 Toast.makeText(getActivity(), error, Toast.LENGTH_SHORT).show();
             }
-        });
-
-        // Observar los cantos para la lista
-        cantosViewModel.getCantos().observe(getViewLifecycleOwner(), cantos -> {
-            listaRespaldo.clear();
-            if (cantos != null) {
-                listaRespaldo.addAll(cantos);
-            }
-            filtrarYMostrar();
         });
 
         // Configuración inicial del RecyclerView y Adaptador
@@ -216,10 +197,21 @@ public class ListaCantosFragment extends Fragment {
         lista.setLayoutManager(new LinearLayoutManager(getActivity()));
         lista.setAdapter(adapter);
 
+        // Observar los cantos para la lista
+        cantosViewModel.getCantos().observe(getViewLifecycleOwner(), cantos -> {
+            listaRespaldo.clear();
+            if (cantos != null) {
+                listaRespaldo.addAll(cantos);
+            }
+            filtrarYMostrar();
+        });
+
         gruposViewModel.getUsuarioLiveData().observe(getViewLifecycleOwner(), u -> {
             if (u != null) {
-                Constantes.usuario = u;
-                if (u.getGrupos() == null || u.getGrupos().isEmpty() || u.getGrupoActual() == null || u.getGrupoActual().isEmpty()) {
+                String grupoActivo = u.getGrupoActual() != null ? u.getGrupoActual().trim() : "";
+                if (grupoActivo.isEmpty()) {
+                    listaRespaldo.clear();
+                    adapter.actualizarLista(new ArrayList<>());
                     if (noGroupContainer != null) noGroupContainer.setVisibility(View.VISIBLE);
                     if (btnRepertorioRapido != null) btnRepertorioRapido.setEnabled(true);
                     if (containerFiltros != null) containerFiltros.setVisibility(View.GONE);
@@ -231,19 +223,17 @@ public class ListaCantosFragment extends Fragment {
                         shimmerCantos.stopShimmer();
                         shimmerCantos.setVisibility(View.GONE);
                     }
-                    Constantes.GRUPO_SELECCIONADO = null;
                 } else {
                     if (noGroupContainer != null) noGroupContainer.setVisibility(View.GONE);
                     if (containerFiltros != null) containerFiltros.setVisibility(View.VISIBLE);
                     if (lista != null) lista.setVisibility(View.VISIBLE);
                     if (fabNuevo != null) fabNuevo.setVisibility(View.VISIBLE);
-                    if (ultimoGrupoId != null && !ultimoGrupoId.equals(u.getGrupoActual())) {
+                    if (ultimoGrupoId != null && !ultimoGrupoId.equals(grupoActivo)) {
                         momentoSeleccionado = null;
                         tiempoSeleccionado = null;
                         actualizarBotonesFiltro();
                     }
-                    ultimoGrupoId = u.getGrupoActual();
-                    Constantes.GRUPO_SELECCIONADO = u.getGrupoActual();
+                    ultimoGrupoId = grupoActivo;
                     cargarCantos();
                 }
             }
@@ -297,11 +287,11 @@ public class ListaCantosFragment extends Fragment {
     }
 
     private void cargarCantos() {
-        if (Constantes.GRUPO_SELECCIONADO == null) {
+        String grupoSeleccionado = GrupoActivoManager.getCached(getContext());
+        if (grupoSeleccionado.isEmpty()) {
             return;
         }
 
-        final String grupoSeleccionado = Constantes.GRUPO_SELECCIONADO.trim();
         cantosViewModel.loadCantosByGrupo(grupoSeleccionado);
     }
 
@@ -309,16 +299,10 @@ public class ListaCantosFragment extends Fragment {
         Activity activity = getActivity();
         if (activity != null) {
             Intent i = new Intent(activity, NuevoCantoActivity.class);
-            i.putExtra("getTipo", 0);
+            i.putExtra("tipo", 0);
             startActivity(i);
             Transiciones.left(activity);
         }
-    }
-
-    public static String quitaDiacriticos(String s) {
-        if (s == null) return "";
-        String normalized = Normalizer.normalize(s, Normalizer.Form.NFD);
-        return DIACRITICS_PATTERN.matcher(normalized).replaceAll("");
     }
 
     private void mostrarDialogoFiltro(int tipo) {
@@ -337,7 +321,7 @@ public class ListaCantosFragment extends Fragment {
                 String trimmed = raw.trim();
                 if (trimmed.isEmpty()) continue;
 
-                String key = quitaDiacriticos(trimmed.toLowerCase());
+                String key = TextoHelper.quitaDiacriticos(trimmed.toLowerCase());
                 if (!etiquetaPorClave.containsKey(key)) {
                     etiquetaPorClave.put(key, trimmed);
                 }
@@ -370,7 +354,7 @@ public class ListaCantosFragment extends Fragment {
 
         String seleccionActual = (tipo == FILTER_MOMENTO) ? momentoSeleccionado : tiempoSeleccionado;
         String seleccionClave = seleccionActual != null
-                ? quitaDiacriticos(seleccionActual.trim().toLowerCase())
+                ? TextoHelper.quitaDiacriticos(seleccionActual.trim().toLowerCase())
                 : null;
         int checkedItem = 0;
 
@@ -432,17 +416,17 @@ public class ListaCantosFragment extends Fragment {
         boolean hasLiturgicalFilter = (momentoSeleccionado != null) || (tiempoSeleccionado != null);
         boolean hasAnyFilter = hasTextQuery || hasLiturgicalFilter;
 
-        String q = quitaDiacriticos(trimmed.toLowerCase());
-        String momentoKey = momentoSeleccionado != null ? quitaDiacriticos(momentoSeleccionado.trim().toLowerCase()) : null;
-        String tiempoKey = tiempoSeleccionado != null ? quitaDiacriticos(tiempoSeleccionado.trim().toLowerCase()) : null;
+        String q = TextoHelper.quitaDiacriticos(trimmed.toLowerCase());
+        String momentoKey = momentoSeleccionado != null ? TextoHelper.quitaDiacriticos(momentoSeleccionado.trim().toLowerCase()) : null;
+        String tiempoKey = tiempoSeleccionado != null ? TextoHelper.quitaDiacriticos(tiempoSeleccionado.trim().toLowerCase()) : null;
 
         List<Canto> listaFiltrada = new ArrayList<>();
         for (Canto z : listaRespaldo) {
             if (z == null || z.getNombre() == null) continue;
 
             if (hasTextQuery) {
-                String nombre = quitaDiacriticos(z.getNombre().toLowerCase());
-                String autor = z.getAutor() != null ? quitaDiacriticos(z.getAutor().toLowerCase()) : "";
+                String nombre = TextoHelper.quitaDiacriticos(z.getNombre().toLowerCase());
+                String autor = z.getAutor() != null ? TextoHelper.quitaDiacriticos(z.getAutor().toLowerCase()) : "";
                 if (!nombre.contains(q) && !autor.contains(q)) {
                     continue;
                 }
@@ -459,15 +443,17 @@ public class ListaCantosFragment extends Fragment {
             listaFiltrada.add(z);
         }
 
-        if (adapter != null) {
-            adapter.actualizarLista(listaFiltrada);
-        }
-
         boolean sinGrupoVisible = noGroupContainer != null && noGroupContainer.getVisibility() == View.VISIBLE;
         if (sinGrupoVisible) {
+            if (adapter != null) adapter.actualizarLista(new ArrayList<>());
             if (containerSinResultados != null) containerSinResultados.setVisibility(View.GONE);
             if (tvResumenFiltros != null) tvResumenFiltros.setVisibility(View.GONE);
+            if (lista != null) lista.setVisibility(View.GONE);
             return;
+        }
+
+        if (adapter != null) {
+            adapter.actualizarLista(listaFiltrada);
         }
 
         if (hasAnyFilter && listaFiltrada.isEmpty()) {
@@ -475,6 +461,8 @@ public class ListaCantosFragment extends Fragment {
             if (tvResumenFiltros != null) tvResumenFiltros.setVisibility(View.GONE);
         } else {
             if (containerSinResultados != null) containerSinResultados.setVisibility(View.GONE);
+            if (noGroupContainer != null) noGroupContainer.setVisibility(View.GONE);
+            if (lista != null) lista.setVisibility(View.VISIBLE);
             if (tvResumenFiltros != null) {
                 if (hasAnyFilter) {
                     tvResumenFiltros.setVisibility(View.VISIBLE);
@@ -494,7 +482,7 @@ public class ListaCantosFragment extends Fragment {
         if (valores == null || valores.isEmpty()) return false;
         for (String val : valores) {
             if (val == null) continue;
-            if (quitaDiacriticos(val.trim().toLowerCase()).equals(targetKey)) {
+            if (TextoHelper.quitaDiacriticos(val.trim().toLowerCase()).equals(targetKey)) {
                 return true;
             }
         }

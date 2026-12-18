@@ -54,10 +54,6 @@ public class AdaptadorCantos extends RecyclerView.Adapter<AdaptadorCantos.ViewHo
         return listaCantos.size();
     }
 
-    public void setLista(List<Canto> listaCantos) {
-        actualizarLista(listaCantos);
-    }
-
     public void actualizarLista(List<Canto> nuevaLista) {
         List<Canto> safeLista = (nuevaLista != null) ? nuevaLista : new ArrayList<>();
         if (safeLista == this.listaCantos) {

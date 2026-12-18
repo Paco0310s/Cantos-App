@@ -9,12 +9,19 @@ import androidx.lifecycle.ViewModel;
 
 import com.google.firebase.auth.AuthCredential;
 import com.google.firebase.auth.FirebaseUser;
+import com.google.firebase.database.DataSnapshot;
+import com.google.firebase.database.DatabaseError;
+import com.google.firebase.database.ValueEventListener;
 import com.pacosotelo.coro.modelos.Usuario;
+import com.pacosotelo.coro.repository.AppConfigRepository;
 import com.pacosotelo.coro.repository.AuthRepository;
 import com.pacosotelo.coro.tools.FechaHelper;
 
+import androidx.annotation.NonNull;
+
 public class AuthViewModel extends ViewModel {
     private AuthRepository authRepository;
+    private AppConfigRepository appConfigRepository;
 
     private MutableLiveData<Boolean> isLoading = new MutableLiveData<>(false);
     private MutableLiveData<String> errorMessage = new MutableLiveData<>();
@@ -23,6 +30,11 @@ public class AuthViewModel extends ViewModel {
 
     public AuthViewModel() {
         authRepository = new AuthRepository();
+        appConfigRepository = new AppConfigRepository();
+    }
+
+    public void loadAppConfig(@NonNull AppConfigRepository.ConfigCallback callback) {
+        appConfigRepository.loadAppConfig(callback);
     }
 
     public LiveData<Boolean> getIsLoading() {
@@ -39,6 +51,14 @@ public class AuthViewModel extends ViewModel {
 
     public LiveData<String> getPasswordResetStatus() {
         return passwordResetStatus;
+    }
+
+    public void clearErrorMessage() {
+        errorMessage.setValue(null);
+    }
+
+    public void clearPasswordResetStatus() {
+        passwordResetStatus.setValue(null);
     }
 
     public FirebaseUser getCurrentFirebaseUser() {
@@ -157,6 +177,10 @@ public class AuthViewModel extends ViewModel {
     }
 
     public void handleExistingUser() {
+        handleExistingUser(false);
+    }
+
+    public void handleExistingUser(boolean allowOfflineFallback) {
         FirebaseUser currentUser = authRepository.getCurrentUser();
         if (currentUser == null) {
             isLoading.setValue(false);
@@ -166,21 +190,68 @@ public class AuthViewModel extends ViewModel {
 
         authRepository.getUserFromDatabase(currentUser.getUid())
             .addOnCompleteListener(task -> {
-                isLoading.setValue(false);
-                if (task.isSuccessful() && task.getResult().exists()) {
-                    Usuario usuario = task.getResult().getValue(Usuario.class);
-                    if (usuario != null) {
-                        userAuthenticated.setValue(usuario);
+                if (task.isSuccessful()) {
+                    if (task.getResult() != null && task.getResult().exists()) {
+                        Usuario usuario = task.getResult().getValue(Usuario.class);
+                        if (usuario != null) {
+                            if (usuario.getUid() == null || usuario.getUid().trim().isEmpty()) {
+                                usuario.setUid(currentUser.getUid());
+                            }
+                            isLoading.setValue(false);
+                            userAuthenticated.setValue(usuario);
+                        } else {
+                            handleNewUser(currentUser, null, null);
+                        }
                     } else {
-                        errorMessage.setValue("Error al parsear el usuario");
+                        // El usuario existe en Firebase Auth pero su perfil en Realtime DB no se alcanzó a crear
+                        handleNewUser(currentUser, null, null);
                     }
                 } else {
-                    errorMessage.setValue("Error de cuenta: " + (task.getException() != null ? task.getException().getMessage() : "Desconocido"));
+                    cargarUsuarioDesdeCacheLocal(currentUser, allowOfflineFallback, task.getException());
                 }
             });
     }
 
-    public void signOut() {
-        authRepository.signOut();
+    private void cargarUsuarioDesdeCacheLocal(FirebaseUser currentUser, boolean allowOfflineFallback, Exception originalError) {
+        authRepository.getUserRef(currentUser.getUid())
+            .addListenerForSingleValueEvent(new ValueEventListener() {
+                @Override
+                public void onDataChange(@NonNull DataSnapshot snapshot) {
+                    isLoading.setValue(false);
+                    if (snapshot.exists()) {
+                        Usuario usuario = snapshot.getValue(Usuario.class);
+                        if (usuario != null) {
+                            if (usuario.getUid() == null || usuario.getUid().trim().isEmpty()) {
+                                usuario.setUid(currentUser.getUid());
+                            }
+                            userAuthenticated.setValue(usuario);
+                            return;
+                        }
+                    }
+                    if (allowOfflineFallback) {
+                        Usuario offlineUser = new Usuario();
+                        offlineUser.setUid(currentUser.getUid());
+                        offlineUser.setEmail(currentUser.getEmail() != null ? currentUser.getEmail() : "");
+                        offlineUser.setNombre(currentUser.getDisplayName() != null ? currentUser.getDisplayName() : "");
+                        userAuthenticated.setValue(offlineUser);
+                    } else {
+                        errorMessage.setValue("Error de cuenta: " + (originalError != null ? originalError.getMessage() : "Verifica tu conexión a internet"));
+                    }
+                }
+
+                @Override
+                public void onCancelled(@NonNull DatabaseError error) {
+                    isLoading.setValue(false);
+                    if (allowOfflineFallback) {
+                        Usuario offlineUser = new Usuario();
+                        offlineUser.setUid(currentUser.getUid());
+                        offlineUser.setEmail(currentUser.getEmail() != null ? currentUser.getEmail() : "");
+                        offlineUser.setNombre(currentUser.getDisplayName() != null ? currentUser.getDisplayName() : "");
+                        userAuthenticated.setValue(offlineUser);
+                    } else {
+                        errorMessage.setValue("Error de cuenta: " + (originalError != null ? originalError.getMessage() : error.getMessage()));
+                    }
+                }
+            });
     }
 }

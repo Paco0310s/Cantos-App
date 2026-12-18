@@ -36,19 +36,18 @@ import com.pacosotelo.coro.tools.AdaptadorCantos;
 import com.pacosotelo.coro.tools.CantosPublicosClient;
 import com.pacosotelo.coro.tools.FavoritosManager;
 import com.pacosotelo.coro.tools.MenuHelper;
+import com.pacosotelo.coro.tools.NetworkHelper;
+import com.pacosotelo.coro.tools.TextoHelper;
 import com.pacosotelo.coro.tools.Transiciones;
 
-import java.text.Normalizer;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.regex.Pattern;
 
 public class ListaTodosCantosFragment extends Fragment {
     private static final int FILTER_NONE = 0;
     private static final int FILTER_MOMENTO = 1;
     private static final int FILTER_TIEMPO = 2;
     private static final long SEARCH_DEBOUNCE_MS = 350L;
-    private static final Pattern DIACRITICS_PATTERN = Pattern.compile("[\\p{InCombiningDiacriticalMarks}]");
 
     private final List<Canto> listaCantos = new ArrayList<>();
     private final List<CantosPublicosClient.FiltroOpcion> filtrosMomentos = new ArrayList<>();
@@ -70,6 +69,9 @@ public class ListaTodosCantosFragment extends Fragment {
     private String momentoSeleccionado = null;
     private String tiempoSeleccionado = null;
     private boolean filtrosCargados = false;
+    private int ultimoTotalServidor = 0;
+    private boolean sinResultadosActivo = false;
+    private boolean sinInternetActivo = false;
     private int pendingDialogType = FILTER_NONE;
     private int currentSearchRequestId = 0;
     private Runnable pendingSearchRunnable;
@@ -107,6 +109,7 @@ public class ListaTodosCantosFragment extends Fragment {
         btnFiltroTiempo.setOnClickListener(v -> abrirSelectorFiltro(FILTER_TIEMPO));
         btnLimpiarFiltros.setOnClickListener(v -> limpiarFiltrosLiturgicos());
         actualizarBotonesFiltro();
+        actualizarVisibilidadEstado();
 
         return root;
     }
@@ -161,7 +164,7 @@ public class ListaTodosCantosFragment extends Fragment {
             return;
         }
 
-        if (!isNetworkAvailable()) {
+        if (!NetworkHelper.isNetworkAvailable(getContext())) {
             mostrarEstadoSinInternet();
             return;
         }
@@ -181,11 +184,7 @@ public class ListaTodosCantosFragment extends Fragment {
                 filtrosTiempos.addAll(result.tiempos);
                 filtrosCargados = true;
 
-                boolean hasLiturgicalFilter = (momentoSeleccionado != null) || (tiempoSeleccionado != null);
-                String trimmed = ultimaBusqueda != null ? ultimaBusqueda.trim() : "";
-                if (listaCantos.isEmpty() && !hasLiturgicalFilter && trimmed.length() < 3 && containerInstruccion != null) {
-                    containerInstruccion.setVisibility(View.VISIBLE);
-                }
+                actualizarVisibilidadEstado();
 
                 int typeToOpen = pendingDialogType;
                 pendingDialogType = FILTER_NONE;
@@ -218,7 +217,7 @@ public class ListaTodosCantosFragment extends Fragment {
 
         String seleccionActual = (tipo == FILTER_MOMENTO) ? momentoSeleccionado : tiempoSeleccionado;
         String seleccionClave = seleccionActual != null
-                ? quitaDiacriticos(seleccionActual.trim().toLowerCase())
+                ? TextoHelper.quitaDiacriticos(seleccionActual.trim().toLowerCase())
                 : null;
         int checkedItem = 0;
 
@@ -227,7 +226,7 @@ public class ListaTodosCantosFragment extends Fragment {
             opcionesDisplay[i + 1] = opcion.valor + " (" + opcion.conteo + ")";
             opcionesValor[i + 1] = opcion.valor;
             if (seleccionClave != null
-                    && seleccionClave.equals(quitaDiacriticos(opcion.valor.trim().toLowerCase()))) {
+                    && seleccionClave.equals(TextoHelper.quitaDiacriticos(opcion.valor.trim().toLowerCase()))) {
                 checkedItem = i + 1;
             }
         }
@@ -291,7 +290,7 @@ public class ListaTodosCantosFragment extends Fragment {
             return;
         }
 
-        if (!isNetworkAvailable()) {
+        if (!NetworkHelper.isNetworkAvailable(getContext())) {
             mostrarEstadoSinInternet();
             return;
         }
@@ -307,36 +306,18 @@ public class ListaTodosCantosFragment extends Fragment {
                         if (!isAdded() || reqId != currentSearchRequestId) return;
 
                         mostrarCargando(false);
-                        if (containerSinInternet != null) containerSinInternet.setVisibility(View.GONE);
-                        if (containerInstruccion != null) containerInstruccion.setVisibility(View.GONE);
 
                         listaCantos.clear();
                         if (result != null && result.items != null) {
                             listaCantos.addAll(result.items);
                         }
+                        ultimoTotalServidor = result != null ? result.total : listaCantos.size();
+                        sinInternetActivo = false;
+                        sinResultadosActivo = listaCantos.isEmpty();
+
                         adapter.actualizarLista(listaCantos);
                         lista.scrollToPosition(0);
-
-                        if (listaCantos.isEmpty()) {
-                            if (containerSinResultados != null) containerSinResultados.setVisibility(View.VISIBLE);
-                            if (tvResumenFiltros != null) tvResumenFiltros.setVisibility(View.GONE);
-                        } else {
-                            if (containerSinResultados != null) containerSinResultados.setVisibility(View.GONE);
-                            if (tvResumenFiltros != null) {
-                                tvResumenFiltros.setVisibility(View.VISIBLE);
-                                if (result != null && result.total > listaCantos.size()) {
-                                    tvResumenFiltros.setText(
-                                            "Mostrando " + listaCantos.size() + " de " + result.total + " cantos (refina tu búsqueda)"
-                                    );
-                                } else {
-                                    tvResumenFiltros.setText(
-                                            listaCantos.size() == 1
-                                                    ? "1 canto encontrado"
-                                                    : listaCantos.size() + " cantos encontrados"
-                                    );
-                                }
-                            }
-                        }
+                        actualizarVisibilidadEstado();
                     }
 
                     @Override
@@ -364,48 +345,62 @@ public class ListaTodosCantosFragment extends Fragment {
         }
     }
 
+    private void actualizarVisibilidadEstado() {
+        if (lista != null) lista.setVisibility(View.VISIBLE);
+
+        if (!listaCantos.isEmpty()) {
+            if (containerInstruccion != null) containerInstruccion.setVisibility(View.GONE);
+            if (containerSinResultados != null) containerSinResultados.setVisibility(View.GONE);
+            if (containerSinInternet != null) containerSinInternet.setVisibility(View.GONE);
+            if (tvResumenFiltros != null) {
+                tvResumenFiltros.setVisibility(View.VISIBLE);
+                if (ultimoTotalServidor > listaCantos.size()) {
+                    tvResumenFiltros.setText(
+                            "Mostrando " + listaCantos.size() + " de " + ultimoTotalServidor + " cantos (refina tu búsqueda)"
+                    );
+                } else {
+                    tvResumenFiltros.setText(
+                            listaCantos.size() == 1
+                                    ? "1 canto encontrado"
+                                    : listaCantos.size() + " cantos encontrados"
+                    );
+                }
+            }
+            return;
+        }
+
+        if (tvResumenFiltros != null) tvResumenFiltros.setVisibility(View.GONE);
+        if (containerSinInternet != null) {
+            containerSinInternet.setVisibility(sinInternetActivo ? View.VISIBLE : View.GONE);
+        }
+        if (containerSinResultados != null) {
+            containerSinResultados.setVisibility(!sinInternetActivo && sinResultadosActivo ? View.VISIBLE : View.GONE);
+        }
+        if (containerInstruccion != null) {
+            containerInstruccion.setVisibility(!sinInternetActivo && !sinResultadosActivo ? View.VISIBLE : View.GONE);
+        }
+    }
+
     private void mostrarEstadoInstruccion() {
         currentSearchRequestId++;
         mostrarCargando(false);
         listaCantos.clear();
+        ultimoTotalServidor = 0;
+        sinResultadosActivo = false;
+        sinInternetActivo = false;
         if (adapter != null) adapter.actualizarLista(listaCantos);
-        if (containerInstruccion != null) containerInstruccion.setVisibility(View.VISIBLE);
-        if (containerSinInternet != null) containerSinInternet.setVisibility(View.GONE);
-        if (containerSinResultados != null) containerSinResultados.setVisibility(View.GONE);
-        if (tvResumenFiltros != null) tvResumenFiltros.setVisibility(View.GONE);
+        actualizarVisibilidadEstado();
     }
 
     private void mostrarEstadoSinInternet() {
         currentSearchRequestId++;
         mostrarCargando(false);
         listaCantos.clear();
+        ultimoTotalServidor = 0;
+        sinResultadosActivo = false;
+        sinInternetActivo = true;
         if (adapter != null) adapter.actualizarLista(listaCantos);
-        if (containerSinInternet != null) containerSinInternet.setVisibility(View.VISIBLE);
-        if (containerInstruccion != null) containerInstruccion.setVisibility(View.GONE);
-        if (containerSinResultados != null) containerSinResultados.setVisibility(View.GONE);
-        if (tvResumenFiltros != null) tvResumenFiltros.setVisibility(View.GONE);
-    }
-
-    private boolean isNetworkAvailable() {
-        Context ctx = getContext();
-        if (ctx == null) return false;
-
-        try {
-            ConnectivityManager cm = (ConnectivityManager) ctx.getSystemService(Context.CONNECTIVITY_SERVICE);
-            if (cm == null) return true;
-
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                Network nw = cm.getActiveNetwork();
-                if (nw == null) return false;
-                NetworkCapabilities nc = cm.getNetworkCapabilities(nw);
-                return nc != null && nc.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET);
-            } else {
-                NetworkInfo ni = cm.getActiveNetworkInfo();
-                return ni != null && ni.isConnected();
-            }
-        } catch (Exception e) {
-            return true;
-        }
+        actualizarVisibilidadEstado();
     }
 
     private void nuevoCanto() {
@@ -413,15 +408,9 @@ public class ListaTodosCantosFragment extends Fragment {
         if (activity == null) return;
 
         Intent i = new Intent(activity, NuevoCantoActivity.class);
-        i.putExtra("getTipo", 0);
+        i.putExtra("tipo", 0);
         startActivity(i);
         Transiciones.left(activity);
-    }
-
-    public static String quitaDiacriticos(String s) {
-        if (s == null) return "";
-        String normalized = Normalizer.normalize(s, Normalizer.Form.NFD);
-        return DIACRITICS_PATTERN.matcher(normalized).replaceAll("");
     }
 
     SearchView.OnQueryTextListener oyente = new SearchView.OnQueryTextListener() {

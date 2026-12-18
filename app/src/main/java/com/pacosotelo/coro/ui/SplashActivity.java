@@ -9,16 +9,16 @@ import android.net.Uri;
 import android.os.Bundle;
 import android.widget.Toast;
 
+import androidx.annotation.NonNull;
+
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.firebase.analytics.FirebaseAnalytics;
-import com.google.firebase.database.FirebaseDatabase;
-import com.google.firebase.database.DatabaseReference;
+import com.pacosotelo.coro.BuildConfig;
 import com.pacosotelo.coro.R;
-import com.pacosotelo.coro.modelos.Usuario;
-import com.pacosotelo.coro.tools.Constantes;
-
 import com.pacosotelo.coro.databinding.ActivitySplashBinding;
+import com.pacosotelo.coro.repository.AppConfigRepository;
 import com.pacosotelo.coro.tools.EdgeToEdgeHelper;
+import com.pacosotelo.coro.tools.NetworkHelper;
 import com.pacosotelo.coro.tools.Transiciones;
 
 import androidx.lifecycle.ViewModelProvider;
@@ -28,8 +28,6 @@ import com.pacosotelo.coro.viewmodel.AuthViewModel;
 @SuppressLint("CustomSplashScreen")
 public class SplashActivity extends AppCompatActivity {
     private ActivitySplashBinding binding;
-    private FirebaseDatabase fd;
-    private DatabaseReference dr;
     private AuthViewModel authViewModel;
 
     @Override
@@ -39,12 +37,11 @@ public class SplashActivity extends AppCompatActivity {
         binding = ActivitySplashBinding.inflate(getLayoutInflater());
         setContentView(binding.getRoot());
         EdgeToEdgeHelper.applyRootInsets(this, false);
+        binding.tvVersionSplash.setText("v" + BuildConfig.VERSION_NAME);
 
         // Firebase Analytics y Crashlytics para poder observar informacion de la app posteriormente
         FirebaseAnalytics.getInstance(this);
 
-        // Obtenemos la instancia de FirebaseDatabase y FirebaseAuth
-        fd = FirebaseDatabase.getInstance();
         authViewModel = new ViewModelProvider(this).get(AuthViewModel.class);
 
         authViewModel.getUserAuthenticated().observe(this, usuario -> {
@@ -59,52 +56,67 @@ public class SplashActivity extends AppCompatActivity {
 
         authViewModel.getErrorMessage().observe(this, error -> {
             if (error != null && !error.isEmpty()) {
+                authViewModel.clearErrorMessage();
                 Toast.makeText(this, error, Toast.LENGTH_SHORT).show();
-            }
-        });
-
-        //Obtenemos la referencia de la base datos, root
-        dr = fd.getReference();
-
-        dr.child("constantes").child("mantenimiento").get().addOnCompleteListener(task -> {
-            if (task.isSuccessful()) {
-                if(task.getResult().getValue() == null) mostrarErrorMantenimiento();
-                else {
-                    String mantenimiento_str = task.getResult().getValue().toString();
-                    boolean mantenimiento = Boolean.parseBoolean(mantenimiento_str);
-
-                    if(mantenimiento) {
-                        mostrarMensajeMantenimiento();
-                    }
-                    else {
-                        comprobarVersion();
-                    }
+                if (authViewModel.getCurrentFirebaseUser() == null) {
+                    abrirLogin();
+                } else {
+                    mostrarErrorConexion("No se pudo iniciar sesión en este momento.\n\nVerifica tu conexión e inténtalo nuevamente.");
                 }
-            } else {
-                mostrarErrorMantenimiento();
             }
         });
+
+        verificarConfiguracion();
     }
 
-    private void comprobarVersion() {
-        //Obtenemos la version de la ultima acualización
-        dr.child("constantes").child("version").get().addOnCompleteListener(task -> {
+    private void verificarConfiguracion() {
+        if (isFinishing() || isDestroyed()) return;
 
-            if (task.isSuccessful()) {
-                if(task.getResult().getValue() == null) mostrarErrorVersion();
-                else {
-                    String version_str = task.getResult().getValue().toString();
-                    int version = Integer.parseInt(version_str);
+        if (!NetworkHelper.isNetworkAvailable(this) && authViewModel.getCurrentFirebaseUser() != null) {
+            // Sin conexión pero con sesión activa: permitir entrar con datos en caché offline
+            redireccionar();
+            return;
+        }
 
-                    if(Constantes.VERSION >= version) {
+        authViewModel.loadAppConfig(new AppConfigRepository.ConfigCallback() {
+            @Override
+            public void onLoaded(@NonNull AppConfigRepository.AppConfig config) {
+                if (isFinishing() || isDestroyed()) return;
+                if (!config.hasMantenimiento) {
+                    if (authViewModel.getCurrentFirebaseUser() != null) {
                         redireccionar();
+                    } else {
+                        mostrarErrorConexion("Ocurrió un error al contactar con el servidor.\n\nPor favor, verifica tu conexión a internet e intenta abrir la aplicación de nuevo.");
                     }
-                    else {
-                        mostrarMensajeActualización();
-                    }
+                    return;
                 }
-            } else {
-                mostrarErrorVersion();
+                if (config.mantenimiento) {
+                    mostrarMensajeMantenimiento();
+                    return;
+                }
+                if (!config.hasVersion) {
+                    if (authViewModel.getCurrentFirebaseUser() != null) {
+                        redireccionar();
+                    } else {
+                        mostrarErrorConexion("No se pudo verificar la versión de la aplicación.\n\nPor favor, asegúrate de estar conectado a internet e inténtalo nuevamente.");
+                    }
+                    return;
+                }
+                if (BuildConfig.VERSION_CODE >= config.versionMinima) {
+                    redireccionar();
+                } else {
+                    mostrarMensajeActualizacion();
+                }
+            }
+
+            @Override
+            public void onError(@NonNull String message) {
+                if (isFinishing() || isDestroyed()) return;
+                if (authViewModel.getCurrentFirebaseUser() != null) {
+                    redireccionar();
+                } else {
+                    mostrarErrorConexion("Ocurrió un error al contactar con el servidor.\n\nPor favor, verifica tu conexión a internet e intenta abrir la aplicación de nuevo.");
+                }
             }
         });
     }
@@ -119,7 +131,7 @@ public class SplashActivity extends AppCompatActivity {
         builder.show();
     }
 
-    private void mostrarMensajeActualización() {
+    private void mostrarMensajeActualizacion() {
         MaterialAlertDialogBuilder builder = new MaterialAlertDialogBuilder(this, R.style.CustomMaterialDialog);
         builder.setTitle("Actualización Disponible");
         String mensaje = "Hay una nueva versión de la aplicación disponible. Por favor actualiza para disfrutar de las nuevas funciones.";
@@ -129,7 +141,11 @@ public class SplashActivity extends AppCompatActivity {
             try {
                 startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=com.pacosotelo.coro")));
             } catch (ActivityNotFoundException anfe) {
-                startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/apps/details?id=com.pacosotelo.coro")));
+                try {
+                    startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/apps/details?id=com.pacosotelo.coro")));
+                } catch (ActivityNotFoundException ignored) {
+                    Toast.makeText(this, "No se pudo abrir Google Play", Toast.LENGTH_SHORT).show();
+                }
             }
             finishAffinity();
         });
@@ -137,35 +153,38 @@ public class SplashActivity extends AppCompatActivity {
         builder.show();
     }
 
-    private void mostrarErrorMantenimiento() {
+    private void mostrarErrorConexion(String mensaje) {
+        if (isFinishing() || isDestroyed()) return;
         MaterialAlertDialogBuilder builder = new MaterialAlertDialogBuilder(this, R.style.CustomMaterialDialog);
         builder.setTitle("Error de conexión");
-        String mensaje = "Ocurrió un error al contactar con el servidor.\n\nPor favor, verifica tu conexión a internet e intenta abrir la aplicación de nuevo.";
         builder.setMessage(mensaje);
         builder.setCancelable(false);
-        builder.setPositiveButton("Entendido", (dialog, which) -> finishAffinity());
-        builder.show();
-    }
-
-    private void mostrarErrorVersion() {
-        MaterialAlertDialogBuilder builder = new MaterialAlertDialogBuilder(this, R.style.CustomMaterialDialog);
-        builder.setTitle("Error de conexión");
-        String mensaje = "No se pudo verificar la versión de la aplicación.\n\nPor favor, asegúrate de estar conectado a internet e inténtalo nuevamente.";
-        builder.setMessage(mensaje);
-        builder.setCancelable(false);
-        builder.setPositiveButton("Entendido", (dialog, which) -> finishAffinity());
-        builder.show();
-    }
-
-    private void redireccionar() {
-        // Si el usuario ya ha iniciado sesión previamente
-        if(authViewModel.getCurrentFirebaseUser() != null) {
-            authViewModel.handleExistingUser();
-        } else { // Si no ha iniciado sesión hacemos un intent al login
-            Intent i = new Intent(SplashActivity.this, LoginActivity.class);
+        builder.setPositiveButton("Reintentar", (dialog, which) -> verificarConfiguracion());
+        builder.setNeutralButton("Modo sin cuenta", (dialog, which) -> {
+            Intent i = new Intent(SplashActivity.this, MenuLateralActivity.class);
+            i.putExtra("guest", true);
             startActivity(i);
             Transiciones.fade(this);
             finish();
+        });
+        builder.setNegativeButton("Salir", (dialog, which) -> finishAffinity());
+        builder.show();
+    }
+
+    private void abrirLogin() {
+        Intent i = new Intent(SplashActivity.this, LoginActivity.class);
+        startActivity(i);
+        Transiciones.fade(this);
+        finish();
+    }
+
+    private void redireccionar() {
+        if (isFinishing() || isDestroyed()) return;
+        // Si el usuario ya ha iniciado sesión previamente
+        if (authViewModel.getCurrentFirebaseUser() != null) {
+            authViewModel.handleExistingUser(true);
+        } else { // Si no ha iniciado sesión hacemos un intent al login
+            abrirLogin();
         }
     }
 }

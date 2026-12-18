@@ -2,16 +2,18 @@ package com.pacosotelo.coro.tools;
 
 import android.content.Context;
 import android.content.SharedPreferences;
-import android.os.Build;
 import android.util.Log;
 
 import androidx.annotation.NonNull;
 
+import com.google.android.gms.tasks.Task;
 import com.google.firebase.auth.FirebaseAuth;
 import com.google.firebase.auth.FirebaseUser;
 import com.google.firebase.database.DataSnapshot;
+import com.google.firebase.database.DatabaseError;
 import com.google.firebase.database.DatabaseReference;
 import com.google.firebase.database.FirebaseDatabase;
+import com.google.firebase.database.ValueEventListener;
 import com.pacosotelo.coro.modelos.Canto;
 
 import org.json.JSONArray;
@@ -21,9 +23,11 @@ import org.json.JSONObject;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
@@ -37,6 +41,7 @@ public final class FavoritosManager {
     private static final String PREFS_NAME = "favoritos_locales_prefs";
     private static final String KEY_FAVORITOS_JSON = "favoritos_json";
     private static final String TAG = "FavoritosManager";
+    private static final Set<String> togglingIds = Collections.synchronizedSet(new HashSet<>());
 
     private FavoritosManager() {
     }
@@ -66,9 +71,17 @@ public final class FavoritosManager {
             return;
         }
 
-        getUserFavoritosRef(user.getUid()).child(cantoId).get()
-                .addOnSuccessListener(snapshot -> callback.onResult(snapshot.exists() && Boolean.TRUE.equals(snapshot.getValue(Boolean.class))))
-                .addOnFailureListener(e -> callback.onResult(false));
+        getUserFavoritosRef(user.getUid()).child(cantoId).addListenerForSingleValueEvent(new ValueEventListener() {
+            @Override
+            public void onDataChange(@NonNull DataSnapshot snapshot) {
+                callback.onResult(snapshot.exists() && Boolean.TRUE.equals(snapshot.getValue(Boolean.class)));
+            }
+
+            @Override
+            public void onCancelled(@NonNull DatabaseError error) {
+                callback.onResult(false);
+            }
+        });
     }
 
     /**
@@ -98,19 +111,27 @@ public final class FavoritosManager {
             return;
         }
 
+        if (!togglingIds.add(cantoId)) {
+            return;
+        }
         DatabaseReference favRef = getUserFavoritosRef(user.getUid()).child(cantoId);
-        favRef.get().addOnSuccessListener(snapshot -> {
-            boolean exists = snapshot.exists() && Boolean.TRUE.equals(snapshot.getValue(Boolean.class));
-            if (exists) {
-                favRef.removeValue()
-                        .addOnSuccessListener(unused -> callback.onResult(false))
-                        .addOnFailureListener(e -> callback.onResult(true));
-            } else {
-                favRef.setValue(true)
-                        .addOnSuccessListener(unused -> callback.onResult(true))
-                        .addOnFailureListener(e -> callback.onResult(false));
+        favRef.addListenerForSingleValueEvent(new ValueEventListener() {
+            @Override
+            public void onDataChange(@NonNull DataSnapshot snapshot) {
+                boolean exists = snapshot.exists() && Boolean.TRUE.equals(snapshot.getValue(Boolean.class));
+                boolean newState = !exists;
+                Task<Void> op = newState ? favRef.setValue(true) : favRef.removeValue();
+                op.addOnFailureListener(e -> Log.w(TAG, "Error actualizando favorito " + cantoId, e));
+                togglingIds.remove(cantoId);
+                callback.onResult(newState);
             }
-        }).addOnFailureListener(e -> callback.onResult(false));
+
+            @Override
+            public void onCancelled(@NonNull DatabaseError error) {
+                togglingIds.remove(cantoId);
+                callback.onResult(false);
+            }
+        });
     }
 
     /**
@@ -120,51 +141,59 @@ public final class FavoritosManager {
         FirebaseUser user = FirebaseAuth.getInstance().getCurrentUser();
         if (user == null) {
             List<Canto> list = new ArrayList<>(getLocalFavoritosMap(context).values());
-            sortCantos(list);
+            TextoHelper.ordenarPorNombre(list, Canto::getNombre);
             callback.onResult(list);
             return;
         }
 
-        getUserFavoritosRef(user.getUid()).get().addOnSuccessListener(snapshot -> {
-            List<String> ids = new ArrayList<>();
-            for (DataSnapshot child : snapshot.getChildren()) {
-                if (Boolean.TRUE.equals(child.getValue(Boolean.class)) && child.getKey() != null) {
-                    ids.add(child.getKey());
+        getUserFavoritosRef(user.getUid()).addListenerForSingleValueEvent(new ValueEventListener() {
+            @Override
+            public void onDataChange(@NonNull DataSnapshot snapshot) {
+                List<String> ids = new ArrayList<>();
+                for (DataSnapshot child : snapshot.getChildren()) {
+                    if (Boolean.TRUE.equals(child.getValue(Boolean.class)) && child.getKey() != null) {
+                        ids.add(child.getKey());
+                    }
+                }
+
+                if (ids.isEmpty()) {
+                    callback.onResult(new ArrayList<>());
+                    return;
+                }
+
+                DatabaseReference cantosRef = FirebaseDatabase.getInstance().getReference("cantos");
+                List<Canto> result = Collections.synchronizedList(new ArrayList<>());
+                AtomicInteger pending = new AtomicInteger(ids.size());
+
+                for (String id : ids) {
+                    cantosRef.child(id).get().addOnCompleteListener(task -> {
+                        if (task.isSuccessful() && task.getResult() != null && task.getResult().exists()) {
+                            try {
+                                Canto c = task.getResult().getValue(Canto.class);
+                                if (c != null) {
+                                    if (c.getId() == null || c.getId().isEmpty()) {
+                                        c.setId(id);
+                                    }
+                                    result.add(c);
+                                }
+                            } catch (Exception e) {
+                                Log.e(TAG, "Error al parsear canto favorito: " + id, e);
+                            }
+                        }
+                        if (pending.decrementAndGet() == 0) {
+                            List<Canto> sorted = new ArrayList<>(result);
+                            TextoHelper.ordenarPorNombre(sorted, Canto::getNombre);
+                            callback.onResult(sorted);
+                        }
+                    });
                 }
             }
 
-            if (ids.isEmpty()) {
+            @Override
+            public void onCancelled(@NonNull DatabaseError error) {
                 callback.onResult(new ArrayList<>());
-                return;
             }
-
-            DatabaseReference cantosRef = FirebaseDatabase.getInstance().getReference("cantos");
-            List<Canto> result = Collections.synchronizedList(new ArrayList<>());
-            AtomicInteger pending = new AtomicInteger(ids.size());
-
-            for (String id : ids) {
-                cantosRef.child(id).get().addOnCompleteListener(task -> {
-                    if (task.isSuccessful() && task.getResult() != null && task.getResult().exists()) {
-                        try {
-                            Canto c = task.getResult().getValue(Canto.class);
-                            if (c != null) {
-                                if (c.getId() == null || c.getId().isEmpty()) {
-                                    c.setId(id);
-                                }
-                                result.add(c);
-                            }
-                        } catch (Exception e) {
-                            Log.e(TAG, "Error al parsear canto favorito: " + id, e);
-                        }
-                    }
-                    if (pending.decrementAndGet() == 0) {
-                        List<Canto> sorted = new ArrayList<>(result);
-                        sortCantos(sorted);
-                        callback.onResult(sorted);
-                    }
-                });
-            }
-        }).addOnFailureListener(e -> callback.onResult(new ArrayList<>()));
+        });
     }
 
     /**
@@ -238,8 +267,6 @@ public final class FavoritosManager {
         obj.put("tono", c.getTono() != null ? c.getTono() : "");
         obj.put("grupo_id", c.getGrupo_id() != null ? c.getGrupo_id() : "");
         obj.put("app", c.getApp() != null ? c.getApp() : "");
-        obj.put("publico", c.isPublico());
-        obj.put("visible", c.isVisible());
 
         JSONArray momentosArr = new JSONArray();
         if (c.getMomentos() != null) {
@@ -255,23 +282,26 @@ public final class FavoritosManager {
         return obj;
     }
 
+    private static String optCleanString(@NonNull JSONObject obj, @NonNull String key) {
+        return obj.isNull(key) ? "" : obj.optString(key, "");
+    }
+
     private static Canto cantoFromJson(@NonNull JSONObject obj) {
         Canto c = new Canto();
-        c.setId(obj.optString("id", ""));
-        c.setNombre(obj.optString("nombre", ""));
-        c.setLetra(obj.optString("letra", ""));
-        c.setAutor(obj.optString("autor", ""));
-        c.setTono(obj.optString("tono", ""));
-        c.setGrupo_id(obj.optString("grupo_id", ""));
-        c.setApp(obj.optString("app", ""));
-        c.setPublico(obj.optBoolean("publico", true));
-        c.setVisible(obj.optBoolean("visible", true));
+        c.setId(optCleanString(obj, "id"));
+        c.setNombre(optCleanString(obj, "nombre"));
+        c.setLetra(optCleanString(obj, "letra"));
+        c.setAutor(optCleanString(obj, "autor"));
+        c.setTono(optCleanString(obj, "tono"));
+        c.setGrupo_id(optCleanString(obj, "grupo_id"));
+        c.setApp(optCleanString(obj, "app"));
 
         ArrayList<String> momentos = new ArrayList<>();
         JSONArray mArr = obj.optJSONArray("momentos");
         if (mArr != null) {
             for (int i = 0; i < mArr.length(); i++) {
-                momentos.add(mArr.optString(i));
+                String val = mArr.isNull(i) ? "" : mArr.optString(i, "");
+                if (!val.isEmpty()) momentos.add(val);
             }
         }
         c.setMomentos(momentos);
@@ -280,26 +310,11 @@ public final class FavoritosManager {
         JSONArray tArr = obj.optJSONArray("tiempos");
         if (tArr != null) {
             for (int i = 0; i < tArr.length(); i++) {
-                tiempos.add(tArr.optString(i));
+                String val = tArr.isNull(i) ? "" : tArr.optString(i, "");
+                if (!val.isEmpty()) tiempos.add(val);
             }
         }
         c.setTiempos(tiempos);
         return c;
-    }
-
-    private static void sortCantos(List<Canto> lista) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-            lista.sort((c1, c2) -> {
-                String n1 = c1.getNombre() != null ? c1.getNombre() : "";
-                String n2 = c2.getNombre() != null ? c2.getNombre() : "";
-                return n1.compareToIgnoreCase(n2);
-            });
-        } else {
-            Collections.sort(lista, (c1, c2) -> {
-                String n1 = c1.getNombre() != null ? c1.getNombre() : "";
-                String n2 = c2.getNombre() != null ? c2.getNombre() : "";
-                return n1.compareToIgnoreCase(n2);
-            });
-        }
     }
 }

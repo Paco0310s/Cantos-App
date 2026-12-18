@@ -20,14 +20,12 @@ import com.pacosotelo.coro.modelos.Canto;
 import com.pacosotelo.coro.tools.AdaptadorCantos;
 import com.pacosotelo.coro.tools.FavoritosManager;
 import com.pacosotelo.coro.tools.MenuHelper;
+import com.pacosotelo.coro.tools.TextoHelper;
 
-import java.text.Normalizer;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.regex.Pattern;
 
 public class FavoritosFragment extends Fragment {
-    private static final Pattern DIACRITICS_PATTERN = Pattern.compile("[\\p{InCombiningDiacriticalMarks}]");
 
     private final List<Canto> listaFavoritos = new ArrayList<>();
     private final List<Canto> listaFiltrada = new ArrayList<>();
@@ -56,6 +54,9 @@ public class FavoritosFragment extends Fragment {
         rvFavoritos.setHasFixedSize(true);
         rvFavoritos.setLayoutManager(new LinearLayoutManager(getActivity()));
         rvFavoritos.setAdapter(adapter);
+        if (containerSinFavoritos != null && (!listaFavoritos.isEmpty() || !listaFiltrada.isEmpty())) {
+            containerSinFavoritos.setVisibility(View.GONE);
+        }
 
         return root;
     }
@@ -84,10 +85,10 @@ public class FavoritosFragment extends Fragment {
         textoBusqueda = s != null ? s : "";
         listaFiltrada.clear();
 
-        String q = quitaDiacriticos(textoBusqueda.trim().toLowerCase());
+        String q = TextoHelper.quitaDiacriticos(textoBusqueda.trim().toLowerCase());
         for (Canto c : listaFavoritos) {
             if (c == null || c.getNombre() == null) continue;
-            if (q.isEmpty() || quitaDiacriticos(c.getNombre().toLowerCase()).contains(q)) {
+            if (q.isEmpty() || TextoHelper.quitaDiacriticos(c.getNombre().toLowerCase()).contains(q)) {
                 listaFiltrada.add(c);
             }
         }
@@ -96,8 +97,12 @@ public class FavoritosFragment extends Fragment {
             adapter.actualizarLista(new ArrayList<>(listaFiltrada));
         }
 
+        boolean sinFavoritos = listaFavoritos.isEmpty() && listaFiltrada.isEmpty();
         if (containerSinFavoritos != null) {
-            containerSinFavoritos.setVisibility(listaFavoritos.isEmpty() ? View.VISIBLE : View.GONE);
+            containerSinFavoritos.setVisibility(sinFavoritos ? View.VISIBLE : View.GONE);
+        }
+        if (rvFavoritos != null) {
+            rvFavoritos.setVisibility(sinFavoritos ? View.GONE : View.VISIBLE);
         }
     }
 
@@ -142,11 +147,5 @@ public class FavoritosFragment extends Fragment {
             return true;
         }
         return super.onOptionsItemSelected(item);
-    }
-
-    private static String quitaDiacriticos(String s) {
-        if (s == null) return "";
-        String normalized = Normalizer.normalize(s, Normalizer.Form.NFD);
-        return DIACRITICS_PATTERN.matcher(normalized).replaceAll("");
     }
 }

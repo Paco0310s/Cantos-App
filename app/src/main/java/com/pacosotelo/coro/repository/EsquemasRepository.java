@@ -22,10 +22,6 @@ public class EsquemasRepository {
         esquemasRef = database.getReference("esquemas-new");
     }
 
-    public Task<DataSnapshot> getEsquemasByGrupo(String grupoId) {
-        return esquemasRef.orderByChild("grupo_id").equalTo(grupoId).get();
-    }
-
     public Query getEsquemasQueryByGrupo(String grupoId) {
         return esquemasRef.orderByChild("grupo_id").equalTo(grupoId);
     }
@@ -38,10 +34,6 @@ public class EsquemasRepository {
 
     public Task<Void> saveEsquema(Esquema esquema) {
         return esquemasRef.child(esquema.getId()).setValue(esquema);
-    }
-
-    public Task<Void> deleteEsquema(String esquemaId) {
-        return esquemasRef.child(esquemaId).removeValue();
     }
 
     public Task<Void> deleteEsquemaConRespaldo(Esquema esquema, String eliminadoPorUid) {
